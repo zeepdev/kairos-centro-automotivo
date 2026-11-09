@@ -356,6 +356,45 @@ const FluxoCaixa = ({ initialSubTab = 'diario' }) => {
   const [uploadingComprovante, setUploadingComprovante] = useState(false);
   const [modalImage, setModalImage] = useState(null); // { url, title, date }
 
+  // Contas Bancárias / Gerenciamento Dinâmico de Bancos
+  const [contasBancarias, setContasBancarias] = useState(() => {
+    try {
+      if (typeof window !== 'undefined') {
+        const local = localStorage.getItem('kairos_contas_bancarias');
+        if (local) {
+          const parsed = JSON.parse(local);
+          if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+        }
+      }
+    } catch {}
+    return [
+      { id: '1', nome: 'Mercado Pago KAIRÓS', ativo: true },
+      { id: '2', nome: 'Mercado Pago ROMANOS', ativo: true },
+      { id: '3', nome: 'Caixa da Empresa', ativo: true }
+    ];
+  });
+  const [showGerenciarContasModal, setShowGerenciarContasModal] = useState(false);
+  const [novaContaNome, setNovaContaNome] = useState('');
+  const [savingConta, setSavingConta] = useState(false);
+
+  // Lista de nomes de contas ativas para novos lançamentos
+  const contasAtivas = useMemo(() => {
+    const list = safeArray(contasBancarias)
+      .filter(c => c && c.ativo !== false)
+      .map(c => c.nome);
+    return list.length > 0 ? list : ['Caixa da Empresa'];
+  }, [contasBancarias]);
+
+  // Lista de todas as contas que já foram usadas no histórico + ativas (para filtros e extratos)
+  const todasAsContasDisponiveis = useMemo(() => {
+    const set = new Set(contasAtivas);
+    safeArray(historico).forEach(fechamento => {
+      safeArray(fechamento?.entradas).forEach(e => { if (e?.conta) set.add(e.conta); });
+      safeArray(fechamento?.saidas).forEach(s => { if (s?.conta) set.add(s.conta); });
+    });
+    return Array.from(set);
+  }, [contasAtivas, historico]);
+
   // Histórico de fechamentos e controles
   const [historico, setHistorico] = useState(() => {
     try {
@@ -676,6 +715,27 @@ const FluxoCaixa = ({ initialSubTab = 'diario' }) => {
     }
   };
 
+  // Carregar lista de contas bancárias do Supabase
+  const fetchContasBancarias = async () => {
+    try {
+      const { data, error } = await supabase
+        .from('contas_bancarias')
+        .select('*')
+        .order('created_at', { ascending: true });
+
+      if (!error && Array.isArray(data) && data.length > 0) {
+        setContasBancarias(data);
+        localStorage.setItem('kairos_contas_bancarias', JSON.stringify(data));
+      }
+    } catch (err) {
+      console.warn('Erro ao carregar contas bancárias do Supabase:', err);
+    }
+  };
+
+  useEffect(() => {
+    fetchContasBancarias();
+  }, []);
+
   // Inscrição no Supabase Realtime com canal único por montagem para evitar colisões
   useEffect(() => {
     const channelId = `kadosh_cashflow_${Math.random().toString(36).substring(2, 9)}`;
@@ -686,6 +746,9 @@ const FluxoCaixa = ({ initialSubTab = 'diario' }) => {
       })
       .on('postgres_changes', { event: '*', schema: 'public', table: 'fluxo_caixa' }, () => {
         fetchHistorico();
+      })
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'contas_bancarias' }, () => {
+        fetchContasBancarias();
       })
       .subscribe();
 
@@ -807,8 +870,9 @@ const FluxoCaixa = ({ initialSubTab = 'diario' }) => {
     .filter(item => item && item.conta === 'Caixa da Empresa')
     .reduce((acc, item) => acc + (parseFloat(item?.valor) || 0), 0);
 
+  // Todas as demais contas digitais/bancárias somam no fundo de reserva bancário
   const inflowReserva = safeEntradasList
-    .filter(item => item && (item.conta === 'Mercado Pago KAIRÓS' || item.conta === 'Mercado Pago KADOSH'))
+    .filter(item => item && item.conta !== 'Mercado Pago ROMANOS' && item.conta !== 'Caixa da Empresa')
     .reduce((acc, item) => acc + (parseFloat(item?.valor) || 0), 0);
 
   const outflowFundoCaixa = safeSaidasList
@@ -820,7 +884,7 @@ const FluxoCaixa = ({ initialSubTab = 'diario' }) => {
     .reduce((acc, item) => acc + (parseFloat(item?.valor) || 0), 0);
 
   const outflowReserva = safeSaidasList
-    .filter(item => item && (item.conta === 'Mercado Pago KAIRÓS' || item.conta === 'Mercado Pago KADOSH'))
+    .filter(item => item && item.conta !== 'Mercado Pago ROMANOS' && item.conta !== 'Caixa da Empresa')
     .reduce((acc, item) => acc + (parseFloat(item?.valor) || 0), 0);
 
   // Valores Esperados (Anterior + Entrada - Saída)
@@ -828,8 +892,8 @@ const FluxoCaixa = ({ initialSubTab = 'diario' }) => {
   const expDinheiroEmpresa = (parseFloat(dinheiroEmpresaAnterior) || 0) + inflowDinheiro - outflowDinheiro;
   const expFundoReserva = (parseFloat(fundoReservaAnterior) || 0) + inflowReserva - outflowReserva;
 
-  const totalEntradas = inflowROMANOS + inflowDinheiro + inflowReserva;
-  const totalSaidas = outflowFundoCaixa + outflowDinheiro + outflowReserva;
+  const totalEntradas = safeEntradasList.reduce((acc, item) => acc + (parseFloat(item?.valor) || 0), 0);
+  const totalSaidas = safeSaidasList.reduce((acc, item) => acc + (parseFloat(item?.valor) || 0), 0);
   
   const caixaInicial = (parseFloat(fundoCaixaAnterior) || 0) + (parseFloat(dinheiroEmpresaAnterior) || 0) + (parseFloat(fundoReservaAnterior) || 0);
   const saldoFinalCalculado = caixaInicial + totalEntradas - totalSaidas;
@@ -851,13 +915,14 @@ const FluxoCaixa = ({ initialSubTab = 'diario' }) => {
 
   // Funções para manipular a lista de entradas
   const handleAddEntrada = () => {
+    const defaultConta = contasAtivas.find(c => c !== 'Caixa da Empresa') || contasAtivas[0] || 'Mercado Pago KAIRÓS';
     setEntradas([
       ...entradas,
       { 
         descricao: '', 
         valor: '', 
         metodo: 'PIX', 
-        conta: 'Mercado Pago KAIRÓS',
+        conta: defaultConta,
         categoria_dre: 'RECEITA_BRUTA_MO',
         subcategoria_dre: 'Serviço de Oficina',
         atividade_operacional: 'Mecânica Geral',
@@ -879,7 +944,7 @@ const FluxoCaixa = ({ initialSubTab = 'diario' }) => {
     if (field === 'metodo' && value === 'Dinheiro') {
       list[index].conta = 'Caixa da Empresa';
     } else if (field === 'metodo' && list[index].conta === 'Caixa da Empresa' && value !== 'Dinheiro') {
-      list[index].conta = 'Mercado Pago KAIRÓS';
+      list[index].conta = contasAtivas.find(c => c !== 'Caixa da Empresa') || contasAtivas[0] || 'Mercado Pago KAIRÓS';
     }
 
     if (field === 'descricao' && value && value.trim().length > 1) {
@@ -986,6 +1051,103 @@ const FluxoCaixa = ({ initialSubTab = 'diario' }) => {
     setComprovanteUrl('');
 
     alert('Novo dia de caixa iniciado!');
+  };
+
+  // Gerenciamento de Contas Bancárias: Adicionar Novo Banco
+  const handleAddConta = async (e) => {
+    if (e) e.preventDefault();
+    const nomeLimpo = (novaContaNome || '').trim();
+    if (!nomeLimpo) {
+      alert('⚠️ Digite o nome do banco ou conta.');
+      return;
+    }
+
+    const itemExistente = contasBancarias.find(
+      c => c.nome.toLowerCase() === nomeLimpo.toLowerCase()
+    );
+
+    if (itemExistente) {
+      if (!itemExistente.ativo) {
+        await handleToggleAtivoConta(itemExistente.id, true);
+        setNovaContaNome('');
+        alert(`✅ O banco "${itemExistente.nome}" foi reativado com sucesso na lista de opções!`);
+        return;
+      }
+      alert('⚠️ Já existe um banco com este nome cadastrado na lista.');
+      return;
+    }
+
+    setSavingConta(true);
+    const tempId = Math.random().toString(36).substring(2, 9);
+    const novaContaObj = {
+      id: tempId,
+      nome: nomeLimpo,
+      ativo: true,
+      created_at: new Date().toISOString()
+    };
+
+    try {
+      const { data, error } = await supabase
+        .from('contas_bancarias')
+        .insert([{ nome: nomeLimpo, ativo: true }])
+        .select();
+
+      const itemFinal = (!error && data && data[0]) ? data[0] : novaContaObj;
+      const updated = [...contasBancarias, itemFinal];
+      setContasBancarias(updated);
+      localStorage.setItem('kairos_contas_bancarias', JSON.stringify(updated));
+      setNovaContaNome('');
+
+      registrarLog({
+        acao: 'CRIAR_CONTA_BANCARIA',
+        modulo: 'Fluxo de Caixa',
+        detalhes: `Novo banco/conta cadastrado: ${nomeLimpo}`,
+        metadata: { nome: nomeLimpo }
+      });
+      alert(`✅ Banco "${nomeLimpo}" adicionado com sucesso! Já está disponível na seleção de entradas e saídas.`);
+    } catch (err) {
+      console.warn('Erro ao salvar no banco, gravando localmente:', err);
+      const updated = [...contasBancarias, novaContaObj];
+      setContasBancarias(updated);
+      localStorage.setItem('kairos_contas_bancarias', JSON.stringify(updated));
+      setNovaContaNome('');
+      alert(`✅ Banco "${nomeLimpo}" adicionado com sucesso!`);
+    } finally {
+      setSavingConta(false);
+    }
+  };
+
+  // Desativar ou Reativar Conta Bancária (Preservando 100% dos lançamentos históricos)
+  const handleToggleAtivoConta = async (id, novoStatus) => {
+    const target = contasBancarias.find(c => c.id === id);
+    if (!target) return;
+
+    if (!novoStatus) {
+      const confirmRemove = window.confirm(
+        `Deseja remover "${target.nome}" da lista de opções de novos lançamentos?\n\n🛡️ Segurança Contábil: Todos os lançamentos e fechamentos anteriores continuarão 100% preservados e visíveis no histórico.`
+      );
+      if (!confirmRemove) return;
+    }
+
+    const updated = contasBancarias.map(c => c.id === id ? { ...c, ativo: novoStatus } : c);
+    setContasBancarias(updated);
+    localStorage.setItem('kairos_contas_bancarias', JSON.stringify(updated));
+
+    try {
+      await supabase
+        .from('contas_bancarias')
+        .update({ ativo: novoStatus })
+        .eq('id', id);
+
+      registrarLog({
+        acao: novoStatus ? 'REATIVAR_CONTA_BANCARIA' : 'DESATIVAR_CONTA_BANCARIA',
+        modulo: 'Fluxo de Caixa',
+        detalhes: `Conta/banco "${target.nome}" ${novoStatus ? 'reativada' : 'desativada/removida'} da lista de seleção.`,
+        metadata: { id, nome: target.nome, ativo: novoStatus }
+      });
+    } catch (err) {
+      console.warn('Erro ao atualizar status no Supabase:', err);
+    }
   };
 
   // Upload do comprovante para o Supabase Storage com fallback resiliente
@@ -1830,14 +1992,36 @@ const FluxoCaixa = ({ initialSubTab = 'diario' }) => {
 
               {/* Entradas */}
               <div style={{ marginBottom: '25px' }}>
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px' }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px', flexWrap: 'wrap', gap: '8px' }}>
                   <h4 style={{ color: '#10b981', fontSize: '1.05rem', margin: 0, fontWeight: 'bold' }}>🟢 Entradas de Caixa</h4>
-                  <button 
-                    type="button" onClick={handleAddEntrada} 
-                    className="btn-outline" style={{ width: 'auto', padding: '5px 12px', fontSize: '0.8rem', borderColor: '#10b981', color: '#10b981' }}
-                  >
-                    + Adicionar Entrada
-                  </button>
+                  <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
+                    <button 
+                      type="button" 
+                      onClick={() => setShowGerenciarContasModal(true)}
+                      style={{
+                        padding: '5px 11px',
+                        background: '#1a1a24',
+                        border: '1px solid #3b82f6',
+                        borderRadius: '6px',
+                        color: '#60a5fa',
+                        fontSize: '0.78rem',
+                        fontWeight: 600,
+                        cursor: 'pointer',
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: '5px'
+                      }}
+                      title="Adicionar novos bancos ou remover contas"
+                    >
+                      🏦 Gerenciar Bancos
+                    </button>
+                    <button 
+                      type="button" onClick={handleAddEntrada} 
+                      className="btn-outline" style={{ width: 'auto', padding: '5px 12px', fontSize: '0.8rem', borderColor: '#10b981', color: '#10b981' }}
+                    >
+                      + Adicionar Entrada
+                    </button>
+                  </div>
                 </div>
                 
                 {entradas.map((item, index) => {
@@ -1877,13 +2061,24 @@ const FluxoCaixa = ({ initialSubTab = 'diario' }) => {
                           <option value="Banco">Banco/Transf.</option>
                         </select>
                         <select 
-                          value={item.conta} onChange={(e) => handleEntradaChange(index, 'conta', e.target.value)}
+                          value={item.conta} 
+                          onChange={(e) => {
+                            if (e.target.value === '__gerenciar__') {
+                              setShowGerenciarContasModal(true);
+                              return;
+                            }
+                            handleEntradaChange(index, 'conta', e.target.value);
+                          }}
                           disabled={item.metodo === 'Dinheiro'}
                           style={{ width: '100%', padding: '8px', background: item.metodo === 'Dinheiro' ? '#222' : '#0a0a0c', border: '1px solid #333', borderRadius: '6px', color: item.metodo === 'Dinheiro' ? '#888' : '#fff', fontSize: '0.85rem' }}
                         >
-                          <option value="Mercado Pago KAIRÓS">Mercado Pago KAIRÓS</option>
-                          <option value="Mercado Pago ROMANOS">Mercado Pago ROMANOS</option>
-                          <option value="Caixa da Empresa">Caixa da Empresa</option>
+                          {contasAtivas.map(c => (
+                            <option key={c} value={c}>{c}</option>
+                          ))}
+                          {item.conta && !contasAtivas.includes(item.conta) && (
+                            <option key={item.conta} value={item.conta}>{item.conta} (Inativo / Histórico)</option>
+                          )}
+                          <option value="__gerenciar__" style={{ color: '#60a5fa', fontWeight: 'bold' }}>⚙️ + Adicionar / Gerenciar Bancos...</option>
                         </select>
                         <button 
                           type="button" onClick={() => handleRemoveEntrada(index)} disabled={entradas.length === 1}
@@ -1968,14 +2163,36 @@ const FluxoCaixa = ({ initialSubTab = 'diario' }) => {
 
               {/* Saídas */}
               <div style={{ marginBottom: '25px' }}>
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px' }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px', flexWrap: 'wrap', gap: '8px' }}>
                   <h4 style={{ color: '#ef4444', fontSize: '1.05rem', margin: 0, fontWeight: 'bold' }}>🔴 Saídas de Caixa</h4>
-                  <button 
-                    type="button" onClick={handleAddSaida} 
-                    className="btn-outline" style={{ width: 'auto', padding: '5px 12px', fontSize: '0.8rem', borderColor: '#ef4444', color: '#ef4444' }}
-                  >
-                    + Adicionar Saída
-                  </button>
+                  <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
+                    <button 
+                      type="button" 
+                      onClick={() => setShowGerenciarContasModal(true)}
+                      style={{
+                        padding: '5px 11px',
+                        background: '#1a1a24',
+                        border: '1px solid #3b82f6',
+                        borderRadius: '6px',
+                        color: '#60a5fa',
+                        fontSize: '0.78rem',
+                        fontWeight: 600,
+                        cursor: 'pointer',
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: '5px'
+                      }}
+                      title="Adicionar novos bancos ou remover contas"
+                    >
+                      🏦 Gerenciar Bancos
+                    </button>
+                    <button 
+                      type="button" onClick={handleAddSaida} 
+                      className="btn-outline" style={{ width: 'auto', padding: '5px 12px', fontSize: '0.8rem', borderColor: '#ef4444', color: '#ef4444' }}
+                    >
+                      + Adicionar Saída
+                    </button>
+                  </div>
                 </div>
                 
                 {saidas.map((item, index) => {
@@ -2005,12 +2222,23 @@ const FluxoCaixa = ({ initialSubTab = 'diario' }) => {
                           style={{ width: '100%', padding: '8px', background: '#0a0a0c', border: '1px solid #333', borderRadius: '6px', color: '#fff', fontSize: '0.85rem' }}
                         />
                         <select 
-                          value={item.conta} onChange={(e) => handleSaidaChange(index, 'conta', e.target.value)}
+                          value={item.conta} 
+                          onChange={(e) => {
+                            if (e.target.value === '__gerenciar__') {
+                              setShowGerenciarContasModal(true);
+                              return;
+                            }
+                            handleSaidaChange(index, 'conta', e.target.value);
+                          }}
                           style={{ width: '100%', padding: '8px', background: '#0a0a0c', border: '1px solid #333', borderRadius: '6px', color: '#fff', fontSize: '0.85rem' }}
                         >
-                          <option value="Mercado Pago KAIRÓS">Mercado Pago KAIRÓS</option>
-                          <option value="Mercado Pago ROMANOS">Mercado Pago ROMANOS</option>
-                          <option value="Caixa da Empresa">Caixa da Empresa</option>
+                          {contasAtivas.map(c => (
+                            <option key={c} value={c}>{c}</option>
+                          ))}
+                          {item.conta && !contasAtivas.includes(item.conta) && (
+                            <option key={item.conta} value={item.conta}>{item.conta} (Inativo / Histórico)</option>
+                          )}
+                          <option value="__gerenciar__" style={{ color: '#60a5fa', fontWeight: 'bold' }}>⚙️ + Adicionar / Gerenciar Bancos...</option>
                         </select>
                         <button 
                           type="button" onClick={() => handleRemoveSaida(index)} disabled={saidas.length === 1}
@@ -2982,9 +3210,9 @@ const FluxoCaixa = ({ initialSubTab = 'diario' }) => {
                 style={{ padding: '7px 12px', background: '#181820', border: '1px solid #2a2a35', borderRadius: '6px', color: '#fff', fontSize: '0.8rem', fontWeight: 'bold' }}
               >
                 <option value="todas">🏦 Todas as Contas</option>
-                <option value="Mercado Pago KAIRÓS">Mercado Pago KAIRÓS</option>
-                <option value="Mercado Pago ROMANOS">Mercado Pago ROMANOS</option>
-                <option value="Caixa da Empresa">Caixa da Empresa</option>
+                {todasAsContasDisponiveis.map(c => (
+                  <option key={c} value={c}>{c}</option>
+                ))}
               </select>
 
               {/* Campo de Busca */}
@@ -3339,6 +3567,269 @@ const FluxoCaixa = ({ initialSubTab = 'diario' }) => {
                 className="btn" style={{ background: '#333', color: '#fff' }}
               >
                 Fechar Histórico
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Modal: Gerenciador de Contas / Bancos */}
+      {showGerenciarContasModal && (
+        <div 
+          role="dialog"
+          aria-modal="true"
+          onClick={() => setShowGerenciarContasModal(false)}
+          style={{
+            position: 'fixed',
+            top: 0,
+            left: 0,
+            width: '100vw',
+            height: '100vh',
+            backgroundColor: 'rgba(0, 0, 0, 0.85)',
+            backdropFilter: 'blur(6px)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            zIndex: 99999,
+            padding: '20px'
+          }}
+        >
+          <div 
+            onClick={(e) => e.stopPropagation()}
+            style={{
+              backgroundColor: '#16161f',
+              border: '1px solid #3b82f650',
+              borderRadius: '14px',
+              maxWidth: '560px',
+              width: '100%',
+              maxHeight: '90vh',
+              display: 'flex',
+              flexDirection: 'column',
+              boxShadow: '0 25px 60px -15px rgba(0, 0, 0, 0.9), 0 0 30px rgba(59, 130, 246, 0.15)',
+              overflow: 'hidden'
+            }}
+          >
+            {/* Header */}
+            <div style={{
+              padding: '16px 20px',
+              borderBottom: '1px solid #2a2a38',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              background: '#1a1a24'
+            }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+                <span style={{ fontSize: '1.4rem' }}>🏦</span>
+                <div>
+                  <h4 style={{ margin: 0, color: '#fff', fontSize: '1.05rem', fontWeight: 600 }}>
+                    Gerenciador de Contas / Bancos
+                  </h4>
+                  <span style={{ fontSize: '0.75rem', color: '#9ca3af' }}>
+                    Personalize as opções do menu de contas da oficina
+                  </span>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowGerenciarContasModal(false)}
+                style={{
+                  background: '#2d2d3a',
+                  border: 'none',
+                  color: '#fff',
+                  width: '32px',
+                  height: '32px',
+                  borderRadius: '50%',
+                  cursor: 'pointer',
+                  fontSize: '1rem',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center'
+                }}
+                title="Fechar"
+              >
+                ✕
+              </button>
+            </div>
+
+            {/* Body */}
+            <div style={{ padding: '20px', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '18px' }}>
+              
+              {/* Banner de Segurança Histórica */}
+              <div style={{
+                padding: '12px 14px',
+                background: 'rgba(16, 185, 129, 0.08)',
+                border: '1px solid rgba(16, 185, 129, 0.25)',
+                borderRadius: '8px',
+                display: 'flex',
+                gap: '10px',
+                alignItems: 'flex-start'
+              }}>
+                <span style={{ fontSize: '1.2rem', marginTop: '1px' }}>🛡️</span>
+                <div style={{ fontSize: '0.78rem', color: '#a7f3d0', lineHeight: 1.45 }}>
+                  <strong>Garantia de Segurança Histórica:</strong> Remover ou desativar um banco não altera, não apaga e não prejudica nenhum lançamento ou fechamento anterior já registrado. Os relatórios passados continuam 100% intactos com o nome do banco original gravado.
+                </div>
+              </div>
+
+              {/* Formulário: Adicionar Novo Banco */}
+              <form onSubmit={handleAddConta} style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+                <input 
+                  type="text"
+                  placeholder="Nome do Banco / Conta (ex: Nubank, Inter, Itaú)"
+                  value={novaContaNome}
+                  onChange={(e) => setNovaContaNome(e.target.value)}
+                  style={{
+                    flex: 1,
+                    minWidth: '220px',
+                    padding: '10px 14px',
+                    background: '#0a0a0f',
+                    border: '1px solid #333',
+                    borderRadius: '8px',
+                    color: '#fff',
+                    fontSize: '0.85rem'
+                  }}
+                />
+                <button
+                  type="submit"
+                  disabled={savingConta || !novaContaNome.trim()}
+                  style={{
+                    padding: '10px 16px',
+                    background: '#10b981',
+                    color: '#fff',
+                    border: 'none',
+                    borderRadius: '8px',
+                    fontWeight: 'bold',
+                    fontSize: '0.85rem',
+                    cursor: (savingConta || !novaContaNome.trim()) ? 'not-allowed' : 'pointer',
+                    opacity: (savingConta || !novaContaNome.trim()) ? 0.6 : 1,
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '6px'
+                  }}
+                >
+                  {savingConta ? 'Salvando...' : '➕ Cadastrar Banco'}
+                </button>
+              </form>
+
+              {/* Lista de Contas Ativas */}
+              <div>
+                <label style={{ fontSize: '0.8rem', color: '#9ca3af', fontWeight: 600, display: 'block', marginBottom: '8px' }}>
+                  Bancos Ativos (Aparecem nas Opções de Seleção):
+                </label>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                  {contasBancarias.filter(c => c.ativo !== false).map((c) => (
+                    <div 
+                      key={c.id || c.nome}
+                      style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        padding: '10px 14px',
+                        background: '#0e0e14',
+                        border: '1px solid #262633',
+                        borderRadius: '8px'
+                      }}
+                    >
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+                        <span style={{ fontSize: '1rem' }}>🏛️</span>
+                        <div>
+                          <span style={{ color: '#fff', fontWeight: 600, fontSize: '0.9rem' }}>{c.nome}</span>
+                          <span style={{ marginLeft: '8px', fontSize: '0.68rem', background: 'rgba(16, 185, 129, 0.15)', color: '#10b981', padding: '2px 6px', borderRadius: '4px', border: '1px solid rgba(16, 185, 129, 0.3)' }}>
+                            Ativo
+                          </span>
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => handleToggleAtivoConta(c.id, false)}
+                        style={{
+                          padding: '6px 12px',
+                          background: 'rgba(239, 68, 68, 0.12)',
+                          border: '1px solid rgba(239, 68, 68, 0.3)',
+                          color: '#f87171',
+                          borderRadius: '6px',
+                          fontSize: '0.75rem',
+                          fontWeight: 600,
+                          cursor: 'pointer',
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          gap: '4px'
+                        }}
+                        title="Remover das opções de novos lançamentos (preserva o histórico)"
+                      >
+                        🗑️ Remover da Lista
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              </div>
+
+              {/* Lista de Contas Inativas / Removidas (se houver) */}
+              {contasBancarias.some(c => c.ativo === false) && (
+                <div style={{ marginTop: '10px', paddingTop: '12px', borderTop: '1px dashed #262633' }}>
+                  <label style={{ fontSize: '0.78rem', color: '#6b7280', fontWeight: 600, display: 'block', marginBottom: '8px' }}>
+                    Bancos Inativos / Removidos (Ocultos para Novos Lançamentos):
+                  </label>
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                    {contasBancarias.filter(c => c.ativo === false).map((c) => (
+                      <div 
+                        key={c.id || c.nome}
+                        style={{
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'space-between',
+                          padding: '8px 12px',
+                          background: '#09090d',
+                          border: '1px solid #1a1a24',
+                          borderRadius: '8px',
+                          opacity: 0.75
+                        }}
+                      >
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+                          <span style={{ fontSize: '0.9rem', filter: 'grayscale(1)' }}>🏛️</span>
+                          <span style={{ color: '#888', fontSize: '0.85rem' }}>{c.nome}</span>
+                          <span style={{ fontSize: '0.68rem', background: '#222', color: '#777', padding: '1px 5px', borderRadius: '4px' }}>
+                            Inativo
+                          </span>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => handleToggleAtivoConta(c.id, true)}
+                          style={{
+                            padding: '4px 10px',
+                            background: 'rgba(59, 130, 246, 0.15)',
+                            border: '1px solid rgba(59, 130, 246, 0.4)',
+                            color: '#60a5fa',
+                            borderRadius: '6px',
+                            fontSize: '0.72rem',
+                            fontWeight: 600,
+                            cursor: 'pointer'
+                          }}
+                        >
+                          🔄 Reativar
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+            </div>
+
+            {/* Footer */}
+            <div style={{
+              padding: '12px 20px',
+              borderTop: '1px solid #2a2a38',
+              display: 'flex',
+              justifyContent: 'flex-end',
+              background: '#16161f'
+            }}>
+              <button
+                type="button"
+                onClick={() => setShowGerenciarContasModal(false)}
+                className="btn"
+                style={{ background: '#333', color: '#fff', fontSize: '0.85rem' }}
+              >
+                Concluir
               </button>
             </div>
           </div>

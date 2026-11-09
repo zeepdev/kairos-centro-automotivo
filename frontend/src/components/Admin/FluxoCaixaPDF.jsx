@@ -270,11 +270,11 @@ export const FluxoCaixaPDF = ({ data }) => {
   // Cálculos de movimentações por conta (ajustado para Mercado Pago ROMANOS, Mercado Pago KADOSH e Caixa da Empresa)
   const inflowsFundoCaixa = entradasList.filter(item => item.conta === 'Mercado Pago ROMANOS').reduce((acc, i) => acc + (parseFloat(i.valor) || 0), 0);
   const inflowsDinheiro = entradasList.filter(item => item.conta === 'Caixa da Empresa').reduce((acc, i) => acc + (parseFloat(i.valor) || 0), 0);
-  const inflowsFundoReserva = entradasList.filter(item => item.conta === 'Mercado Pago KAIRÓS' || item.conta === 'Mercado Pago KADOSH').reduce((acc, i) => acc + (parseFloat(i.valor) || 0), 0);
+  const inflowsFundoReserva = entradasList.filter(item => item.conta !== 'Mercado Pago ROMANOS' && item.conta !== 'Caixa da Empresa').reduce((acc, i) => acc + (parseFloat(i.valor) || 0), 0);
 
   const outflowsFundoCaixa = saidasList.filter(item => item.conta === 'Mercado Pago ROMANOS').reduce((acc, i) => acc + (parseFloat(i.valor) || 0), 0);
   const outflowsDinheiro = saidasList.filter(item => item.conta === 'Caixa da Empresa').reduce((acc, i) => acc + (parseFloat(i.valor) || 0), 0);
-  const outflowsFundoReserva = saidasList.filter(item => item.conta === 'Mercado Pago KAIRÓS' || item.conta === 'Mercado Pago KADOSH').reduce((acc, i) => acc + (parseFloat(i.valor) || 0), 0);
+  const outflowsFundoReserva = saidasList.filter(item => item.conta !== 'Mercado Pago ROMANOS' && item.conta !== 'Caixa da Empresa').reduce((acc, i) => acc + (parseFloat(i.valor) || 0), 0);
 
   const movFundoCaixa = inflowsFundoCaixa - outflowsFundoCaixa;
   const movDinheiroEmpresa = inflowsDinheiro - outflowsDinheiro;
