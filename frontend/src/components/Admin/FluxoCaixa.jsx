@@ -385,16 +385,6 @@ const FluxoCaixa = ({ initialSubTab = 'diario' }) => {
     return list.length > 0 ? list : ['Caixa da Empresa'];
   }, [contasBancarias]);
 
-  // Lista de todas as contas que já foram usadas no histórico + ativas (para filtros e extratos)
-  const todasAsContasDisponiveis = useMemo(() => {
-    const set = new Set(contasAtivas);
-    safeArray(historico).forEach(fechamento => {
-      safeArray(fechamento?.entradas).forEach(e => { if (e?.conta) set.add(e.conta); });
-      safeArray(fechamento?.saidas).forEach(s => { if (s?.conta) set.add(s.conta); });
-    });
-    return Array.from(set);
-  }, [contasAtivas, historico]);
-
   // Histórico de fechamentos e controles
   const [historico, setHistorico] = useState(() => {
     try {
@@ -428,6 +418,16 @@ const FluxoCaixa = ({ initialSubTab = 'diario' }) => {
   const [extratoBusca, setExtratoBusca] = useState('');
   const [extratoPagina, setExtratoPagina] = useState(1);
   const [incluirRascunhoHoje, setIncluirRascunhoHoje] = useState(true);
+
+  // Lista de todas as contas que já foram usadas no histórico + ativas (para filtros e extratos)
+  const todasAsContasDisponiveis = useMemo(() => {
+    const set = new Set(contasAtivas);
+    safeArray(historico).forEach(fechamento => {
+      safeArray(fechamento?.entradas).forEach(e => { if (e?.conta) set.add(e.conta); });
+      safeArray(fechamento?.saidas).forEach(s => { if (s?.conta) set.add(s.conta); });
+    });
+    return Array.from(set);
+  }, [contasAtivas, historico]);
 
   // Carregar histórico e rascunho no mount
   useEffect(() => {
