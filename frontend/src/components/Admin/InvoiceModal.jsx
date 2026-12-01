@@ -6,6 +6,7 @@ const API_URL = import.meta.env.VITE_API_URL || '';
 const InvoiceModal = ({ atendimento, onClose, onSuccess }) => {
   const [loading, setLoading] = useState(false);
   const [resultado, setResultado] = useState(null); // { success, data, error }
+  const [dbWarning, setDbWarning] = useState(null);
   const [valorServico, setValorServico] = useState('');
   const [descricaoServico, setDescricaoServico] = useState('');
   const [documento, setDocumento] = useState('');
@@ -40,6 +41,7 @@ const InvoiceModal = ({ atendimento, onClose, onSuccess }) => {
     e.preventDefault();
     setLoading(true);
     setResultado(null);
+    setDbWarning(null);
 
     try {
       const response = await fetch(`${API_URL}/api/invoice/emit`, {
@@ -63,7 +65,7 @@ const InvoiceModal = ({ atendimento, onClose, onSuccess }) => {
         // Salvar dados da nota fiscal emitida no registro do cliente
         if (atendimento?.id) {
           try {
-            await supabase
+            const { error: dbErr } = await supabase
               .from('orcamentos')
               .update({
                 nota_fiscal_id: result.data.id,
@@ -73,8 +75,13 @@ const InvoiceModal = ({ atendimento, onClose, onSuccess }) => {
                 nota_fiscal_dados: result.data
               })
               .eq('id', atendimento.id);
+            if (dbErr) {
+              console.error('Erro ao gravar NFS-e no orçamento:', dbErr);
+              setDbWarning('Nota emitida no Asaas, porém falhou ao salvar o vínculo no orçamento. Anote o ID acima.');
+            }
           } catch (errDb) {
-            console.warn('Nota emitida com sucesso, aviso de salvamento local:', errDb);
+            console.error('Exceção ao gravar NFS-e no orçamento:', errDb);
+            setDbWarning('Nota emitida no Asaas, porém falhou ao salvar o vínculo no orçamento. Anote o ID acima.');
           }
         }
       } else {
@@ -146,6 +153,12 @@ const InvoiceModal = ({ atendimento, onClose, onSuccess }) => {
           <p style={{ color: '#666', fontSize: '0.8rem', marginBottom: '20px' }}>
             ⚠️ Ambiente de <strong>homologação</strong> (sandbox). A nota não tem valor fiscal real.
           </p>
+
+          {dbWarning && (
+            <div style={{ background: '#f59e0b22', border: '1px solid #f59e0b', borderRadius: '8px', padding: '10px 12px', marginBottom: '16px', textAlign: 'left' }}>
+              <p style={{ color: '#fbbf24', margin: 0, fontSize: '0.82rem' }}>⚠️ {dbWarning}</p>
+            </div>
+          )}
 
           <button 
             onClick={() => { onSuccess(); onClose(); }}

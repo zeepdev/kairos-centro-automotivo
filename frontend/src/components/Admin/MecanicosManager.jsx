@@ -1,8 +1,11 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { supabase } from '../../lib/supabase';
+import { parseAvaliacaoSite } from '../../lib/avaliacaoSite';
+import { mesAtualLocal, extrairDataYMD, formatDateLocalBR } from '../../lib/dateUtils';
 import EditBudgetModal from './EditBudgetModal';
 import { pdf } from '@react-pdf/renderer';
 import { ComissaoPDF } from './ComissaoPDF';
+import './mecanicos.css';
 
 const MecanicosManager = () => {
   const [subTab, setSubTab] = useState('comissoes'); // 'comissoes' ou 'cadastro'
@@ -24,7 +27,7 @@ const MecanicosManager = () => {
 
   // Filtros de Comissões
   const [selectedMecanicoId, setSelectedMecanicoId] = useState('todos');
-  const [selectedMonth, setSelectedMonth] = useState(new Date().toISOString().substring(0, 7)); // 'YYYY-MM'
+  const [selectedMonth, setSelectedMonth] = useState(() => mesAtualLocal()); // 'YYYY-MM'
   const [tipoPeriodo, setTipoPeriodo] = useState('mes'); // 'mes' | 'custom'
   const [dataInicio, setDataInicio] = useState('');
   const [dataFim, setDataFim] = useState('');
@@ -78,29 +81,27 @@ const MecanicosManager = () => {
       return item.mecanicos_atribuidos;
     }
     if (item.avaliacaoSite) {
-      try {
-        const parsed = typeof item.avaliacaoSite === 'string' ? JSON.parse(item.avaliacaoSite) : item.avaliacaoSite;
-        if (parsed?.mecanicos_atribuidos && Array.isArray(parsed.mecanicos_atribuidos) && parsed.mecanicos_atribuidos.length > 0) {
-          return parsed.mecanicos_atribuidos;
-        }
-        if (parsed?.servicos && Array.isArray(parsed.servicos) && parsed.servicos.length > 0) {
-          const map = {};
-          parsed.servicos.forEach(s => {
-            if (s.mecanico_id) {
-              const mId = s.mecanico_id;
-              const mNome = s.mecanico_nome || 'Mecânico';
-              const vCom = parseFloat(s.valor_comissao) || 0;
-              if (!map[mId]) {
-                map[mId] = { mecanico_id: mId, mecanico_nome: mNome, comissao_tipo: s.comissao_tipo || 'porcentagem', comissao_taxa: s.comissao_taxa || 0, valor_comissao: vCom };
-              } else {
-                map[mId].valor_comissao += vCom;
-              }
+      const parsed = parseAvaliacaoSite(item.avaliacaoSite);
+      if (parsed.mecanicos_atribuidos && Array.isArray(parsed.mecanicos_atribuidos) && parsed.mecanicos_atribuidos.length > 0) {
+        return parsed.mecanicos_atribuidos;
+      }
+      if (parsed.servicos && Array.isArray(parsed.servicos) && parsed.servicos.length > 0) {
+        const map = {};
+        parsed.servicos.forEach(s => {
+          if (s.mecanico_id) {
+            const mId = s.mecanico_id;
+            const mNome = s.mecanico_nome || 'Mecânico';
+            const vCom = parseFloat(s.valor_comissao) || 0;
+            if (!map[mId]) {
+              map[mId] = { mecanico_id: mId, mecanico_nome: mNome, comissao_tipo: s.comissao_tipo || 'porcentagem', comissao_taxa: s.comissao_taxa || 0, valor_comissao: vCom };
+            } else {
+              map[mId].valor_comissao += vCom;
             }
-          });
-          const list = Object.values(map);
-          if (list.length > 0) return list;
-        }
-      } catch (e) {}
+          }
+        });
+        const list = Object.values(map);
+        if (list.length > 0) return list;
+      }
     }
     if (item.mecanico_id || item.mecanico_nome) {
       return [{ mecanico_id: item.mecanico_id, mecanico_nome: item.mecanico_nome, comissao_tipo: item.comissao_tipo || 'porcentagem', comissao_taxa: item.comissao_taxa || 0, valor_comissao: item.valor_comissao || 0 }];
@@ -121,13 +122,14 @@ const MecanicosManager = () => {
 
       // Filtrar pelo período selecionado e pelo mecânico selecionado
       const filtrados = (data || []).filter(item => {
-        if (!item.data_pagamento) return false;
-        
+        const dtPag = extrairDataYMD(item.data_pagamento, { convertTimestamp: true });
+        if (!dtPag) return false;
+
         if (tipoPeriodo === 'mes') {
-          if (!item.data_pagamento.startsWith(selectedMonth)) return false;
+          if (!dtPag.startsWith(selectedMonth)) return false;
         } else {
-          if (dataInicio && item.data_pagamento < dataInicio) return false;
-          if (dataFim && item.data_pagamento > dataFim) return false;
+          if (dataInicio && dtPag < dataInicio) return false;
+          if (dataFim && dtPag > dataFim) return false;
         }
         
         if (selectedMecanicoId === 'todos') return true;
@@ -327,10 +329,7 @@ const MecanicosManager = () => {
   };
 
   const formatDate = (dateStr) => {
-    if (!dateStr) return '-';
-    const parts = dateStr.split('-');
-    if (parts.length === 3) return `${parts[2]}/${parts[1]}/${parts[0]}`;
-    return dateStr;
+    return formatDateLocalBR(dateStr);
   };
 
   const handleDeleteMecanico = async (id, nome) => {
@@ -345,64 +344,62 @@ const MecanicosManager = () => {
     }
   };
 
+  const semDados = orcamentosComCalculos.length === 0;
+
   return (
-    <div style={{ color: '#fff' }}>
-      
+    <div className="mec">
+      <div className="adm-agenda-head">
+        <h2 className="mec-title">👨‍🔧 Mecânicos</h2>
+        <p className="mec-sub">Kairós Centro Automotivo • Comissões por período e cadastro da equipe</p>
+      </div>
+
       {/* Sub-Abas e Botão de Adicionar */}
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderBottom: '1px solid #22222a', paddingBottom: '15px', marginBottom: '25px', flexWrap: 'wrap', gap: '15px' }}>
-        <div style={{ display: 'flex', gap: '12px' }}>
-          <button 
+      <div className="mec-bar">
+        <div className="mec-tabs">
+          <button
+            type="button"
             onClick={() => setSubTab('comissoes')}
-            style={{ 
-              background: subTab === 'comissoes' ? '#f59e0b' : '#1c1c24', 
-              border: subTab === 'comissoes' ? '1px solid #f59e0b' : '1px solid #2a2a35',
-              color: subTab === 'comissoes' ? '#000' : '#ccc',
-              fontSize: '0.95rem', fontWeight: 'bold', cursor: 'pointer', padding: '10px 20px', borderRadius: '8px',
-              transition: 'all 0.2s'
-            }}
+            className={`adm-chip${subTab === 'comissoes' ? ' on' : ''}`}
           >
             💰 Relatório de Comissões
           </button>
-          <button 
+          <button
+            type="button"
             onClick={() => setSubTab('cadastro')}
-            style={{ 
-              background: subTab === 'cadastro' ? '#f59e0b' : '#1c1c24', 
-              border: subTab === 'cadastro' ? '1px solid #f59e0b' : '1px solid #2a2a35',
-              color: subTab === 'cadastro' ? '#000' : '#ccc',
-              fontSize: '0.95rem', fontWeight: 'bold', cursor: 'pointer', padding: '10px 20px', borderRadius: '8px',
-              transition: 'all 0.2s'
-            }}
+            className={`adm-chip${subTab === 'cadastro' ? ' on' : ''}`}
           >
             👨‍🔧 Cadastro de Mecânicos ({mecanicos.length})
           </button>
         </div>
 
         {subTab === 'cadastro' && (
-          <button 
+          <button
+            type="button"
             onClick={() => { resetForm(); setShowForm(!showForm); }}
-            style={{ background: '#10b981', color: '#fff', border: 'none', padding: '10px 20px', borderRadius: '8px', fontWeight: 'bold', cursor: 'pointer', fontSize: '0.9rem' }}
+            className="adm-primary"
           >
             {showForm ? '✖ Fechar Formulário' : '+ Adicionar Mecânico'}
           </button>
         )}
       </div>
 
+      <div className="mec-body">
       {/* ABA 1: RELATÓRIO DE COMISSÕES */}
       {subTab === 'comissoes' && (
         <div>
           {/* Filtros e Ações de Relatório */}
-          <div style={{ background: '#16161a', padding: '20px', borderRadius: '12px', border: '1px solid #2a2a35', marginBottom: '25px', display: 'flex', flexDirection: 'column', gap: '15px' }}>
-            <div style={{ display: 'flex', gap: '15px', flexWrap: 'wrap', alignItems: 'flex-end', justifyContent: 'space-between' }}>
-              
+          <div className="adm-card">
+            <div className="mec-filters">
+
               {/* Seleção do Mecânico */}
-              <div style={{ flex: '1 1 240px', minWidth: '220px' }}>
-                <label style={{ display: 'block', fontSize: '0.82rem', color: '#aaa', marginBottom: '6px', fontWeight: 'bold' }}>
+              <div className="mec-fld">
+                <label className="mec-lbl">
                   👨‍🔧 Selecionar Mecânico
                 </label>
-                <select 
-                  value={selectedMecanicoId} 
+                <select
+                  value={selectedMecanicoId}
                   onChange={e => setSelectedMecanicoId(e.target.value)}
-                  style={{ width: '100%', padding: '10px 12px', background: '#0a0a0c', border: '1px solid #333', borderRadius: '8px', color: '#fff', fontSize: '0.95rem' }}
+                  className="mec-in"
                 >
                   <option value="todos">Todos os Mecânicos (Geral)</option>
                   {mecanicos.map(m => (
@@ -414,40 +411,22 @@ const MecanicosManager = () => {
               </div>
 
               {/* Modo de Período */}
-              <div style={{ flex: '0 1 auto' }}>
-                <label style={{ display: 'block', fontSize: '0.82rem', color: '#aaa', marginBottom: '6px', fontWeight: 'bold' }}>
+              <div className="mec-fld auto">
+                <label className="mec-lbl">
                   Tipo de Período
                 </label>
-                <div style={{ display: 'flex', gap: '8px' }}>
+                <div className="mec-row">
                   <button
                     type="button"
                     onClick={() => setTipoPeriodo('mes')}
-                    style={{
-                      padding: '8px 14px',
-                      borderRadius: '8px',
-                      border: tipoPeriodo === 'mes' ? '1px solid #f59e0b' : '1px solid #333',
-                      background: tipoPeriodo === 'mes' ? '#f59e0b' : '#0a0a0c',
-                      color: tipoPeriodo === 'mes' ? '#000' : '#ccc',
-                      fontWeight: 'bold',
-                      fontSize: '0.85rem',
-                      cursor: 'pointer'
-                    }}
+                    className={`adm-chip${tipoPeriodo === 'mes' ? ' on' : ''}`}
                   >
                     📅 Mês Fechado
                   </button>
                   <button
                     type="button"
                     onClick={() => setTipoPeriodo('custom')}
-                    style={{
-                      padding: '8px 14px',
-                      borderRadius: '8px',
-                      border: tipoPeriodo === 'custom' ? '1px solid #f59e0b' : '1px solid #333',
-                      background: tipoPeriodo === 'custom' ? '#f59e0b' : '#0a0a0c',
-                      color: tipoPeriodo === 'custom' ? '#000' : '#ccc',
-                      fontWeight: 'bold',
-                      fontSize: '0.85rem',
-                      cursor: 'pointer'
-                    }}
+                    className={`adm-chip${tipoPeriodo === 'custom' ? ' on' : ''}`}
                   >
                     🗓️ Personalizado
                   </button>
@@ -456,88 +435,58 @@ const MecanicosManager = () => {
 
               {/* Seletor de Mês ou Datas */}
               {tipoPeriodo === 'mes' ? (
-                <div style={{ flex: '1 1 180px', minWidth: '160px' }}>
-                  <label style={{ display: 'block', fontSize: '0.82rem', color: '#aaa', marginBottom: '6px', fontWeight: 'bold' }}>
+                <div className="mec-fld sm">
+                  <label className="mec-lbl">
                     Mês de Apuração (01 a 30/31)
                   </label>
-                  <input 
-                    type="month" 
-                    value={selectedMonth} 
+                  <input
+                    type="month"
+                    value={selectedMonth}
                     onChange={e => setSelectedMonth(e.target.value)}
-                    style={{ width: '100%', padding: '10px', background: '#0a0a0c', border: '1px solid #333', borderRadius: '8px', color: '#fff' }}
+                    className="mec-in"
                   />
                 </div>
               ) : (
-                <div style={{ display: 'flex', gap: '10px', flex: '1 1 280px' }}>
-                  <div style={{ flex: 1 }}>
-                    <label style={{ display: 'block', fontSize: '0.82rem', color: '#aaa', marginBottom: '6px', fontWeight: 'bold' }}>Data Inicial</label>
-                    <input 
-                      type="date" 
-                      value={dataInicio} 
+                <div className="mec-dates">
+                  <div>
+                    <label className="mec-lbl">Data Inicial</label>
+                    <input
+                      type="date"
+                      value={dataInicio}
                       onChange={e => setDataInicio(e.target.value)}
-                      style={{ width: '100%', padding: '10px', background: '#0a0a0c', border: '1px solid #333', borderRadius: '8px', color: '#fff' }}
+                      className="mec-in"
                     />
                   </div>
-                  <div style={{ flex: 1 }}>
-                    <label style={{ display: 'block', fontSize: '0.82rem', color: '#aaa', marginBottom: '6px', fontWeight: 'bold' }}>Data Final</label>
-                    <input 
-                      type="date" 
-                      value={dataFim} 
+                  <div>
+                    <label className="mec-lbl">Data Final</label>
+                    <input
+                      type="date"
+                      value={dataFim}
                       onChange={e => setDataFim(e.target.value)}
-                      style={{ width: '100%', padding: '10px', background: '#0a0a0c', border: '1px solid #333', borderRadius: '8px', color: '#fff' }}
+                      className="mec-in"
                     />
                   </div>
                 </div>
               )}
 
               {/* Botões de Ação para Imprimir / Salvar PDF */}
-              <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap', alignItems: 'center' }}>
+              <div className="mec-row">
                 <button
                   type="button"
-                  disabled={gerandoPDF || orcamentosComCalculos.length === 0}
+                  disabled={gerandoPDF || semDados}
                   onClick={() => handleGeneratePDF(false)}
-                  style={{
-                    padding: '10px 18px',
-                    background: '#f59e0b',
-                    border: 'none',
-                    borderRadius: '8px',
-                    color: '#000',
-                    fontWeight: 'bold',
-                    fontSize: '0.9rem',
-                    cursor: orcamentosComCalculos.length === 0 ? 'not-allowed' : 'pointer',
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: '8px',
-                    opacity: orcamentosComCalculos.length === 0 ? 0.5 : 1,
-                    boxShadow: '0 4px 12px rgba(245, 158, 11, 0.25)',
-                    transition: 'all 0.2s'
-                  }}
-                  title={orcamentosComCalculos.length === 0 ? 'Não há dados para gerar PDF' : 'Baixar relatório em PDF pronto para arquivar ou imprimir'}
+                  className="adm-primary"
+                  title={semDados ? 'Não há dados para gerar PDF' : 'Baixar relatório em PDF pronto para arquivar ou imprimir'}
                 >
                   {gerandoPDF ? '⏳ Gerando...' : '📄 Baixar PDF'}
                 </button>
 
                 <button
                   type="button"
-                  disabled={gerandoPDF || orcamentosComCalculos.length === 0}
+                  disabled={gerandoPDF || semDados}
                   onClick={() => handleGeneratePDF(true)}
-                  style={{
-                    padding: '10px 18px',
-                    background: '#3b82f6',
-                    border: 'none',
-                    borderRadius: '8px',
-                    color: '#fff',
-                    fontWeight: 'bold',
-                    fontSize: '0.9rem',
-                    cursor: orcamentosComCalculos.length === 0 ? 'not-allowed' : 'pointer',
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: '8px',
-                    opacity: orcamentosComCalculos.length === 0 ? 0.5 : 1,
-                    boxShadow: '0 4px 12px rgba(59, 130, 246, 0.25)',
-                    transition: 'all 0.2s'
-                  }}
-                  title={orcamentosComCalculos.length === 0 ? 'Não há dados para imprimir' : 'Abrir relatório formatado para impressão direta'}
+                  className="mec-btn"
+                  title={semDados ? 'Não há dados para imprimir' : 'Abrir relatório formatado para impressão direta'}
                 >
                   🖨️ Imprimir
                 </button>
@@ -547,128 +496,120 @@ const MecanicosManager = () => {
 
             {/* Informações Rápidas do Mecânico Selecionado */}
             {selectedMecanicoId !== 'todos' && currentMecanico && (
-              <div style={{ display: 'flex', alignItems: 'center', gap: '15px', background: '#1c1c24', padding: '10px 15px', borderRadius: '8px', fontSize: '0.85rem', flexWrap: 'wrap', borderLeft: '3px solid #f59e0b' }}>
-                <span style={{ color: '#aaa' }}>Beneficiário: <strong style={{ color: '#fff' }}>{currentMecanico.nome}</strong></span>
-                {currentMecanico.especialidade && <span style={{ color: '#888' }}>• Especialidade: <strong style={{ color: '#ccc' }}>{currentMecanico.especialidade}</strong></span>}
-                {currentMecanico.cpf_pix && <span style={{ color: '#10b981' }}>• Chave PIX / CPF: <strong>{currentMecanico.cpf_pix}</strong></span>}
-                {currentMecanico.whatsapp && <span style={{ color: '#3b82f6' }}>• WhatsApp: <strong>{currentMecanico.whatsapp}</strong></span>}
+              <div className="mec-benef">
+                <span>Beneficiário: <strong>{currentMecanico.nome}</strong></span>
+                {currentMecanico.especialidade && <span>• Especialidade: <strong>{currentMecanico.especialidade}</strong></span>}
+                {currentMecanico.cpf_pix && <span className="pix">• Chave PIX / CPF: <strong>{currentMecanico.cpf_pix}</strong></span>}
+                {currentMecanico.whatsapp && <span className="zap">• WhatsApp: <strong>{currentMecanico.whatsapp}</strong></span>}
               </div>
             )}
           </div>
 
-          {/* Cards de Resumo Solidos */}
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '20px', marginBottom: '30px' }}>
-            <div style={{ background: '#16161a', border: '1px solid #2a2a35', padding: '20px', borderRadius: '12px', borderLeft: '4px solid #3b82f6' }}>
-              <span style={{ fontSize: '0.82rem', color: '#aaa', textTransform: 'uppercase', letterSpacing: '0.5px' }}>Serviços Pagos</span>
-              <h3 style={{ margin: '8px 0 0 0', fontSize: '1.8rem', color: '#3b82f6' }}>{orcamentosComCalculos.length}</h3>
-              <span style={{ fontSize: '0.75rem', color: '#666', marginTop: '4px', display: 'block' }}>Período: {periodoStr}</span>
-            </div>
-            
-            <div style={{ background: '#16161a', border: '1px solid #2a2a35', padding: '20px', borderRadius: '12px', borderLeft: '4px solid #10b981' }}>
-              <span style={{ fontSize: '0.82rem', color: '#aaa', textTransform: 'uppercase', letterSpacing: '0.5px' }}>Total Mão de Obra</span>
-              <h3 style={{ margin: '8px 0 0 0', fontSize: '1.8rem', color: '#10b981' }}>{formatCurrency(totalMaoObra)}</h3>
-              <span style={{ fontSize: '0.75rem', color: '#666', marginTop: '4px', display: 'block' }}>Valor bruto dos serviços</span>
+          {/* Cards de Resumo */}
+          <div className="mec-kpis">
+            <div className="adm-card mec-kpi">
+              <span className="mec-kpi-l">Serviços Pagos</span>
+              <h3 className="mec-kpi-v info">{orcamentosComCalculos.length}</h3>
+              <span className="mec-kpi-s">Período: {periodoStr}</span>
             </div>
 
-            <div style={{ background: '#16161a', border: '1px solid #2a2a35', padding: '20px', borderRadius: '12px', borderLeft: '4px solid #f59e0b' }}>
-              <span style={{ fontSize: '0.82rem', color: '#aaa', textTransform: 'uppercase', letterSpacing: '0.5px' }}>
+            <div className="adm-card mec-kpi">
+              <span className="mec-kpi-l">Total Mão de Obra</span>
+              <h3 className="mec-kpi-v ok">{formatCurrency(totalMaoObra)}</h3>
+              <span className="mec-kpi-s">Valor bruto dos serviços</span>
+            </div>
+
+            <div className="adm-card mec-kpi">
+              <span className="mec-kpi-l">
                 {selectedMecanicoId === 'todos' ? 'Total Comissões a Pagar (Geral)' : `Comissão de ${currentMecanico.nome}`}
               </span>
-              <h3 style={{ margin: '8px 0 0 0', fontSize: '1.8rem', color: '#f59e0b' }}>{formatCurrency(totalComissao)}</h3>
-              <span style={{ fontSize: '0.75rem', color: '#f59e0b', marginTop: '4px', display: 'block', fontWeight: 'bold' }}>
+              <h3 className="mec-kpi-v warn">{formatCurrency(totalComissao)}</h3>
+              <span className="mec-kpi-s warn">
                 {selectedMecanicoId === 'todos' ? 'Soma de todos os mecânicos' : 'Valor líquido a pagar'}
               </span>
             </div>
           </div>
 
-          {/* Tabela de Comissões Sólida */}
-          <div style={{ padding: '20px', background: '#16161a', borderRadius: '12px', border: '1px solid #2a2a35' }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '15px', flexWrap: 'wrap', gap: '10px' }}>
+          {/* Tabela de Comissões */}
+          <div className="adm-card">
+            <div className="adm-card-head">
               <div>
-                <h4 style={{ margin: '0 0 4px 0', color: '#fff', fontSize: '1.1rem' }}>
+                <h4 className="adm-card-title">
                   Detalhamento das Comissões — {periodoStr}
                 </h4>
-                <span style={{ fontSize: '0.8rem', color: '#888' }}>
-                  Beneficiário: <strong style={{ color: '#f59e0b' }}>{currentMecanico.nome}</strong>
+                <p className="adm-card-desc">
+                  Beneficiário: <strong className="mec-warnc">{currentMecanico.nome}</strong>
                   {currentMecanico.cpf_pix && ` • PIX: ${currentMecanico.cpf_pix}`}
-                </span>
+                </p>
               </div>
 
-              <div style={{ display: 'flex', gap: '8px' }}>
+              <div className="mec-head-r">
                 <button
                   type="button"
-                  disabled={gerandoPDF || orcamentosComCalculos.length === 0}
+                  disabled={gerandoPDF || semDados}
                   onClick={() => handleGeneratePDF(false)}
-                  style={{
-                    padding: '6px 14px', background: '#22222c', border: '1px solid #444', borderRadius: '6px',
-                    color: '#f59e0b', fontWeight: 'bold', fontSize: '0.8rem', cursor: orcamentosComCalculos.length === 0 ? 'not-allowed' : 'pointer',
-                    display: 'flex', alignItems: 'center', gap: '5px', opacity: orcamentosComCalculos.length === 0 ? 0.5 : 1
-                  }}
+                  className="mec-btn sm warn"
                 >
                   📄 Exportar PDF
                 </button>
                 <button
                   type="button"
-                  disabled={gerandoPDF || orcamentosComCalculos.length === 0}
+                  disabled={gerandoPDF || semDados}
                   onClick={() => handleGeneratePDF(true)}
-                  style={{
-                    padding: '6px 14px', background: '#22222c', border: '1px solid #444', borderRadius: '6px',
-                    color: '#3b82f6', fontWeight: 'bold', fontSize: '0.8rem', cursor: orcamentosComCalculos.length === 0 ? 'not-allowed' : 'pointer',
-                    display: 'flex', alignItems: 'center', gap: '5px', opacity: orcamentosComCalculos.length === 0 ? 0.5 : 1
-                  }}
+                  className="mec-btn sm info"
                 >
                   🖨️ Imprimir
                 </button>
               </div>
             </div>
-            
+
             {loadingComissoes ? (
-              <p style={{ color: '#aaa', textAlign: 'center', padding: '20px' }}>Carregando relatórios...</p>
+              <p className="mec-msg">Carregando relatórios...</p>
             ) : orcamentosComCalculos.length === 0 ? (
-              <div style={{ textAlign: 'center', padding: '40px 0', color: '#888' }}>
-                <p style={{ fontSize: '1.05rem', marginBottom: '8px' }}>Nenhum serviço pago localizado para o filtro selecionado.</p>
-                <span style={{ fontSize: '0.85rem', color: '#666' }}>Selecione outro período ou mecânico para consultar.</span>
+              <div className="mec-empty">
+                <p>Nenhum serviço pago localizado para o filtro selecionado.</p>
+                <span>Selecione outro período ou mecânico para consultar.</span>
               </div>
             ) : (
-              <div style={{ overflowX: 'auto' }}>
-                <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', fontSize: '0.9rem' }}>
+              <div className="mec-tw">
+                <table className="mec-table">
                   <thead>
-                    <tr style={{ background: '#0f0f13', borderBottom: '2px solid #2a2a35', color: '#aaa' }}>
-                      <th style={{ padding: '12px 10px' }}>Data Baixa</th>
-                      <th style={{ padding: '12px 10px' }}>Orçamento</th>
-                      <th style={{ padding: '12px 10px' }}>Cliente / Placa</th>
-                      <th style={{ padding: '12px 10px' }}>Mecânico / Regra</th>
-                      <th style={{ padding: '12px 10px' }}>Mão de Obra</th>
-                      <th style={{ padding: '12px 10px' }}>
+                    <tr>
+                      <th>Data Baixa</th>
+                      <th>Orçamento</th>
+                      <th>Cliente / Placa</th>
+                      <th>Mecânico / Regra</th>
+                      <th>Mão de Obra</th>
+                      <th>
                         {selectedMecanicoId === 'todos' ? 'Comissão Total' : `Comissão (${currentMecanico.nome})`}
                       </th>
-                      <th style={{ padding: '12px 10px' }}>Ações</th>
+                      <th>Ações</th>
                     </tr>
                   </thead>
                   <tbody>
                     {orcamentosComCalculos.map((item, idx) => (
-                      <tr key={idx} style={{ borderBottom: '1px solid #22222a' }}>
-                        <td style={{ padding: '12px 10px', color: '#ccc' }}>{formatDate(item.data_pagamento)}</td>
-                        <td style={{ padding: '12px 10px', fontWeight: 'bold', color: '#fff' }}>#{item.id}</td>
-                        <td style={{ padding: '12px 10px' }}>
-                          <span style={{ display: 'block', color: '#fff' }}>{item.nome || 'Cliente Balcão'}</span>
-                          <span style={{ fontSize: '0.75rem', color: '#888' }}>{item.placa || 'Sem placa'}</span>
+                      <tr key={idx}>
+                        <td className="d">{formatDate(item.data_pagamento)}</td>
+                        <td className="id">#{item.id}</td>
+                        <td>
+                          <span className="nm">{item.nome || 'Cliente Balcão'}</span>
+                          <span className="sb">{item.placa || 'Sem placa'}</span>
                         </td>
-                        <td style={{ padding: '12px 10px' }}>
-                          <div style={{ fontSize: '0.85rem', color: '#f59e0b', fontWeight: 'bold' }}>
+                        <td>
+                          <div className="mn">
                             👨‍🔧 {item._nomeMecanicoCalculado}
                           </div>
-                          <span style={{ fontSize: '0.75rem', color: '#888' }}>Regra: {item._regraComissao}</span>
+                          <span className="sb">Regra: {item._regraComissao}</span>
                         </td>
-                        <td style={{ padding: '12px 10px', color: '#10b981' }}>{formatCurrency(item.valor_mao_obra)}</td>
-                        <td style={{ padding: '12px 10px', color: '#f59e0b', fontWeight: 'bold', fontSize: '0.95rem' }}>
+                        <td className="mo">{formatCurrency(item.valor_mao_obra)}</td>
+                        <td className="cm">
                           {formatCurrency(item._valorComissaoCalculada)}
                         </td>
-                        <td style={{ padding: '12px 10px' }}>
-                          <button 
+                        <td>
+                          <button
                             type="button"
                             onClick={() => setSelectedForEdit(item)}
-                            style={{ padding: '6px 12px', background: '#f59e0b', border: 'none', borderRadius: '6px', cursor: 'pointer', color: '#000', fontWeight: 'bold', fontSize: '0.78rem', boxShadow: '0 2px 8px rgba(245, 158, 11, 0.2)' }}
+                            className="adm-primary"
                             title="Editar comissão ou mecânicos desta nota/orçamento"
                           >
                             ✏️ Editar Comissão
@@ -681,7 +622,7 @@ const MecanicosManager = () => {
               </div>
             )}
             {selectedForEdit && (
-              <EditBudgetModal 
+              <EditBudgetModal
                 atendimento={selectedForEdit}
                 onClose={() => setSelectedForEdit(null)}
                 onSaveSuccess={() => {
@@ -696,84 +637,82 @@ const MecanicosManager = () => {
 
       {/* ABA 2: CADASTRO DE MECÂNICOS */}
       {subTab === 'cadastro' && (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '25px' }}>
-          
-          {/* Formulário Solido quando Aberto */}
+        <div className="mec-stack">
+
+          {/* Formulário quando Aberto */}
           {(showForm || editingId) && (
-            <div style={{ padding: '24px', background: '#16161a', borderRadius: '12px', border: '1px solid #2a2a35' }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '15px' }}>
-                <h4 style={{ margin: 0, color: '#f59e0b', fontSize: '1.1rem' }}>
+            <div className="adm-card">
+              <div className="mec-form-h">
+                <h4 className="adm-card-title">
                   {editingId ? '✏️ Editar Mecânico' : '➕ Novo Mecânico'}
                 </h4>
-                <button type="button" onClick={() => { resetForm(); setShowForm(false); }} style={{ background: 'none', border: 'none', color: '#aaa', fontSize: '1.2rem', cursor: 'pointer' }}>&times;</button>
+                <button type="button" onClick={() => { resetForm(); setShowForm(false); }} className="mec-x">&times;</button>
               </div>
 
               <form onSubmit={handleSaveMecanico}>
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '15px', marginBottom: '15px' }}>
-                  <div className="form-group">
-                    <label style={{ color: '#ccc', fontSize: '0.85rem' }}>Nome Completo *</label>
-                    <input 
-                      type="text" 
-                      required 
-                      value={nome} 
-                      onChange={e => setNome(e.target.value)} 
+                <div className="mec-form-grid">
+                  <div>
+                    <label className="mec-lbl">Nome Completo *</label>
+                    <input
+                      type="text"
+                      required
+                      value={nome}
+                      onChange={e => setNome(e.target.value)}
                       placeholder="Ex: Carlos Silva"
-                      style={{ width: '100%', padding: '10px', background: '#0a0a0c', border: '1px solid #333', borderRadius: '8px', color: '#fff', marginTop: '4px' }}
+                      className="mec-in"
                     />
                   </div>
 
-                  <div className="form-group">
-                    <label style={{ color: '#ccc', fontSize: '0.85rem' }}>WhatsApp / Celular</label>
-                    <input 
-                      type="text" 
-                      value={whatsapp} 
-                      onChange={e => setWhatsapp(e.target.value)} 
+                  <div>
+                    <label className="mec-lbl">WhatsApp / Celular</label>
+                    <input
+                      type="text"
+                      value={whatsapp}
+                      onChange={e => setWhatsapp(e.target.value)}
                       placeholder="(62) 99999-9999"
-                      style={{ width: '100%', padding: '10px', background: '#0a0a0c', border: '1px solid #333', borderRadius: '8px', color: '#fff', marginTop: '4px' }}
+                      className="mec-in"
                     />
                   </div>
                 </div>
 
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '15px', marginBottom: '15px' }}>
-                  <div className="form-group">
-                    <label style={{ color: '#ccc', fontSize: '0.85rem' }}>Chave PIX / CPF</label>
-                    <input 
-                      type="text" 
-                      value={cpfPix} 
-                      onChange={e => setCpfPix(e.target.value)} 
+                <div className="mec-form-grid">
+                  <div>
+                    <label className="mec-lbl">Chave PIX / CPF</label>
+                    <input
+                      type="text"
+                      value={cpfPix}
+                      onChange={e => setCpfPix(e.target.value)}
                       placeholder="Para pagamento das comissões"
-                      style={{ width: '100%', padding: '10px', background: '#0a0a0c', border: '1px solid #333', borderRadius: '8px', color: '#fff', marginTop: '4px' }}
+                      className="mec-in"
                     />
                   </div>
 
-                  <div className="form-group">
-                    <label style={{ color: '#ccc', fontSize: '0.85rem' }}>Especialidade / Cargo</label>
-                    <input 
-                      type="text" 
-                      value={especialidade} 
-                      onChange={e => setEspecialidade(e.target.value)} 
+                  <div>
+                    <label className="mec-lbl">Especialidade / Cargo</label>
+                    <input
+                      type="text"
+                      value={especialidade}
+                      onChange={e => setEspecialidade(e.target.value)}
                       placeholder="Ex: Mecânica Leve / Injeção"
-                      style={{ width: '100%', padding: '10px', background: '#0a0a0c', border: '1px solid #333', borderRadius: '8px', color: '#fff', marginTop: '4px' }}
+                      className="mec-in"
                     />
                   </div>
                 </div>
 
-                <div className="form-group" style={{ marginBottom: '20px' }}>
-                  <label style={{ display: 'flex', alignItems: 'center', gap: '8px', color: '#ccc', fontSize: '0.85rem', cursor: 'pointer' }}>
-                    <input 
-                      type="checkbox" 
-                      checked={ativo} 
-                      onChange={e => setAtivo(e.target.checked)} 
-                    />
-                    Mecânico Ativo na Oficina
-                  </label>
-                </div>
+                <label className="mec-check">
+                  <input
+                    type="checkbox"
+                    checked={ativo}
+                    onChange={e => setAtivo(e.target.checked)}
+                  />
+                  Mecânico Ativo na Oficina
+                </label>
 
-                <div style={{ display: 'flex', gap: '10px' }}>
-                  <button type="submit" disabled={savingMecanico} className="btn" style={{ flex: 1, background: '#f59e0b', color: '#fff', fontWeight: 'bold', padding: '10px' }}>
+                <div className="mec-form-act">
+                  <button type="submit" disabled={savingMecanico} className="adm-primary">
                     {savingMecanico ? 'Salvando...' : editingId ? 'Atualizar Mecânico' : 'Salvar Mecânico'}
                   </button>
-                  <button type="button" onClick={() => { resetForm(); setShowForm(false); }} className="btn" style={{ background: '#333', color: '#ccc', padding: '10px 20px' }}>
+                  <button type="button" onClick={() => { resetForm(); setShowForm(false); }} className="mec-btn">
                     Cancelar
                   </button>
                 </div>
@@ -782,42 +721,44 @@ const MecanicosManager = () => {
           )}
 
           {/* Lista de Mecânicos */}
-          <div style={{ padding: '20px', background: '#16161a', borderRadius: '12px', border: '1px solid #2a2a35' }}>
-            <h4 style={{ margin: '0 0 15px 0', color: '#fff', fontSize: '1.1rem' }}>Mecânicos Cadastrados ({mecanicos.length})</h4>
-            
+          <div className="adm-card">
+            <div className="adm-card-head">
+              <h4 className="adm-card-title">Mecânicos Cadastrados ({mecanicos.length})</h4>
+            </div>
+
             {loadingMecanicos ? (
-              <p style={{ color: '#aaa' }}>Carregando mecânicos...</p>
+              <p className="mec-msg">Carregando mecânicos...</p>
             ) : mecanicos.length === 0 ? (
-              <p style={{ color: '#888' }}>Nenhum mecânico cadastrado ainda. Clique em "+ Adicionar Mecânico" acima para cadastrar.</p>
+              <p className="mec-msg">Nenhum mecânico cadastrado ainda. Clique em "+ Adicionar Mecânico" acima para cadastrar.</p>
             ) : (
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: '15px' }}>
+              <div className="mec-list">
                 {mecanicos.map(m => (
-                  <div key={m.id} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '15px', background: '#0a0a0c', borderRadius: '10px', border: '1px solid #2a2a35' }}>
-                    <div>
-                      <span style={{ fontWeight: 'bold', color: '#fff', fontSize: '1rem', display: 'block' }}>{m.nome}</span>
-                      <span style={{ fontSize: '0.8rem', color: '#aaa', display: 'block', marginTop: '2px' }}>
+                  <div key={m.id} className="mec-item">
+                    <div className="mec-item-i">
+                      <span className="mec-item-n">{m.nome}</span>
+                      <span className="mec-item-s">
                         {m.especialidade || 'Mecânico Generalista'}
                       </span>
-                      {m.whatsapp && <span style={{ fontSize: '0.78rem', color: '#4ade80', display: 'block', marginTop: '2px' }}>📱 {m.whatsapp}</span>}
-                      {m.cpf_pix && <span style={{ fontSize: '0.75rem', color: '#888', display: 'block', marginTop: '2px' }}>PIX: {m.cpf_pix}</span>}
+                      {m.whatsapp && <span className="mec-item-s zap">📱 {m.whatsapp}</span>}
+                      {m.cpf_pix && <span className="mec-item-s">PIX: {m.cpf_pix}</span>}
                     </div>
 
-                    <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: '8px' }}>
-                      <span style={{ fontSize: '0.72rem', padding: '3px 8px', borderRadius: '4px', background: m.ativo !== false ? '#10b98120' : '#ef444420', color: m.ativo !== false ? '#10b981' : '#ef4444', border: `1px solid ${m.ativo !== false ? '#10b981' : '#ef4444'}` }}>
+                    <div className="mec-item-r">
+                      <span className={`mec-st${m.ativo !== false ? '' : ' off'}`}>
                         {m.ativo !== false ? 'Ativo' : 'Inativo'}
                       </span>
-                      <div style={{ display: 'flex', gap: '6px' }}>
-                        <button 
-                          type="button" 
+                      <div className="mec-row">
+                        <button
+                          type="button"
                           onClick={() => handleEditClick(m)}
-                          style={{ background: '#222', border: '1px solid #444', color: '#ccc', padding: '6px 12px', borderRadius: '6px', cursor: 'pointer', fontSize: '0.8rem' }}
+                          className="mec-btn sm"
                         >
                           ✏️ Editar
                         </button>
-                        <button 
-                          type="button" 
+                        <button
+                          type="button"
                           onClick={() => handleDeleteMecanico(m.id, m.nome)}
-                          style={{ background: 'rgba(239, 68, 68, 0.15)', border: '1px solid #ef4444', color: '#ef4444', padding: '6px 12px', borderRadius: '6px', cursor: 'pointer', fontSize: '0.8rem', fontWeight: 'bold' }}
+                          className="mec-btn sm danger"
                           title="Remover Mecânico"
                         >
                           🗑️ Remover
@@ -832,6 +773,7 @@ const MecanicosManager = () => {
 
         </div>
       )}
+      </div>
 
     </div>
   );

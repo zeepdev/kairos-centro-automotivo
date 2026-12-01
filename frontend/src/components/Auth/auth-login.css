@@ -1,0 +1,26 @@
+/* Login do Cliente (/login) - padrao visual do login admin, escopado em .cli-login-* */
+.cli-login-page{display:flex;justify-content:center;align-items:center;min-height:100vh;padding:112px 20px 48px;background:#070708;box-sizing:border-box}
+.cli-login-card{width:100%;max-width:400px;padding:48px 40px;background:#1d1d21;border:1px solid rgba(255,255,255,.16);border-radius:20px;color:#fff;box-sizing:border-box}
+.cli-login-title{color:#e3170a;margin:0 0 10px;text-align:center}
+.cli-login-sub{color:#c9c9d1;margin:0 0 30px;text-align:center;font-size:.95rem}
+.cli-login-field{margin-bottom:20px}
+.cli-login-field.is-tight{margin-bottom:10px}
+.cli-login-field label{display:block;margin-bottom:6px;color:#c9c9d1;font-size:.9rem}
+.cli-login-field input{width:100%;padding:14px 15px;border-radius:12px;border:1px solid rgba(255,255,255,.16);background:#111114;color:#fff;box-sizing:border-box;font:inherit;font-size:1rem}
+.cli-login-field input::placeholder{color:#7e7e8a}
+.cli-login-field input:focus-visible{outline:2px solid #e3170a;outline-offset:1px}
+.cli-login-forgot{text-align:right;margin-bottom:22px}
+.cli-login-forgot a{color:#c9c9d1;font-size:.88rem;text-decoration:none}
+.cli-login-forgot a:hover{color:#fff;text-decoration:underline}
+.cli-login-error{color:#ff3b2f;margin:0 0 20px;font-weight:700;text-align:center;font-size:.92rem}
+.cli-login-btn{width:100%;padding:14px;border:0;border-radius:12px;background:#e3170a;color:#fff;font-weight:700;cursor:pointer;font-family:'Archivo',sans-serif;font-size:.92rem;text-transform:uppercase;letter-spacing:1px}
+.cli-login-btn:hover:not(:disabled){filter:brightness(1.1)}
+.cli-login-btn:disabled{opacity:.6;cursor:default}
+.cli-login-btn:focus-visible{outline:2px solid #fff;outline-offset:2px}
+.cli-login-footer{margin:26px 0 0;text-align:center;color:#c9c9d1;font-size:.92rem}
+.cli-login-footer a{color:#ff3b2f;font-weight:700;text-decoration:underline;text-underline-offset:3px}
+.cli-login-footer a:hover{filter:brightness(1.15)}
+@media(max-width:480px){
+  .cli-login-page{padding:96px 16px 36px}
+  .cli-login-card{padding:36px 24px}
+}

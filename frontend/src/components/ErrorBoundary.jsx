@@ -20,10 +20,23 @@ class ErrorBoundary extends React.Component {
   };
 
   handleClearCacheAndReload = () => {
+    if (!window.confirm('⚠️ Atenção: isso descartará o rascunho em andamento no navegador caso não tenha sido fechado no servidor.\n\nFechamentos já gravados no banco de dados serão preservados e recarregados.\n\nDeseja continuar?')) {
+      return;
+    }
     try {
       localStorage.removeItem('kadosh_fluxo_caixa_draft');
-      localStorage.removeItem('kadosh_fluxo_caixa');
-      console.log('✅ Cache local do Fluxo de Caixa limpo com sucesso.');
+      const rawHistory = localStorage.getItem('kadosh_fluxo_caixa');
+      if (rawHistory) {
+        try {
+          const parsed = JSON.parse(rawHistory);
+          if (!Array.isArray(parsed)) {
+            localStorage.removeItem('kadosh_fluxo_caixa');
+          }
+        } catch {
+          localStorage.removeItem('kadosh_fluxo_caixa');
+        }
+      }
+      console.log('✅ Rascunho/cache corrompido do Fluxo de Caixa limpo com sucesso.');
     } catch (e) {
       console.warn('Erro ao limpar cache local:', e);
     }

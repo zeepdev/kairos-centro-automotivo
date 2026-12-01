@@ -211,6 +211,17 @@ export const CENTROS_DE_CUSTO = [
 
 export const LISTA_SOCIOS = ['Rafael', 'Thaís', 'Ákysa'];
 
+const normalizarTextoComparacao = (str) =>
+  String(str || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim().toLowerCase();
+
+export function normalizarNomeSocio(nome) {
+  if (!nome) return null;
+  const limpo = String(nome).trim();
+  if (!limpo) return null;
+  const alvo = normalizarTextoComparacao(limpo);
+  return LISTA_SOCIOS.find((s) => normalizarTextoComparacao(s) === alvo) || limpo;
+}
+
 // ==============================================================================
 // SUGESTÃO INTELIGENTE DE CLASSIFICAÇÃO (AUTO-CATEGORIZAÇÃO)
 // ==============================================================================
@@ -626,8 +637,13 @@ export function calcularDRE({
       itensReceitaMO.push({
         id: `orc_mo_${o.id}`,
         origem: `Orçamento #${o.id}`,
+        tipo_origem: 'os',
         descricao: `${o.nome || 'Cliente'} (${o.placa || 'Sem placa'}) — ${o.servicoDesejado || 'Mão de Obra'}`,
         valor: mo,
+        conta: o.conta_destino || o.metodo_pagamento || 'Recebimento OS',
+        metodo: o.metodo_pagamento || 'Faturamento OS',
+        cliente: o.nome || 'Cliente',
+        placa: o.placa || '',
         data: (o.data_conclusao || o.data_pagamento || o.created_at).substring(0, 10)
       });
     }
@@ -637,8 +653,13 @@ export function calcularDRE({
       itensReceitaPecas.push({
         id: `orc_pecas_${o.id}`,
         origem: `Orçamento #${o.id}`,
+        tipo_origem: 'os',
         descricao: `${o.nome || 'Cliente'} (${o.placa || 'Sem placa'}) — Peças Faturadas`,
         valor: pecas,
+        conta: o.conta_destino || o.metodo_pagamento || 'Recebimento OS',
+        metodo: o.metodo_pagamento || 'Faturamento OS',
+        cliente: o.nome || 'Cliente',
+        placa: o.placa || '',
         data: (o.data_conclusao || o.data_pagamento || o.created_at).substring(0, 10)
       });
     }
@@ -648,8 +669,14 @@ export function calcularDRE({
       itensComissoes.push({
         id: `orc_comissao_${o.id}`,
         origem: `Orçamento #${o.id}`,
+        tipo_origem: 'os',
         descricao: `Comissão: ${o.mecanico_nome || 'Mecânico'} (OS #${o.id} - ${o.nome || 'Cliente'})`,
         valor: comissao,
+        favorecido: o.mecanico_nome || 'Mecânico',
+        conta: 'Comissão Retida / Folha',
+        cliente: o.nome || 'Cliente',
+        placa: o.placa || '',
+        mecanico: o.mecanico_nome || 'Mecânico',
         data: (o.data_conclusao || o.data_pagamento || o.created_at).substring(0, 10)
       });
     }
@@ -659,8 +686,12 @@ export function calcularDRE({
       itensCustoPecas.push({
         id: `orc_custo_peca_${o.id}`,
         origem: `Orçamento #${o.id}`,
+        tipo_origem: 'os',
         descricao: `Custo Peças OS #${o.id} - ${o.nome || 'Cliente'}`,
         valor: custoPeca,
+        conta: 'Aplicação de Estoque OS',
+        cliente: o.nome || 'Cliente',
+        placa: o.placa || '',
         data: (o.data_conclusao || o.data_pagamento || o.created_at).substring(0, 10)
       });
     }
@@ -706,9 +737,11 @@ export function calcularDRE({
       const subcategoriaFinal = savedClass 
         ? savedClass.subcategoria_dre 
         : (s.subcategoria_dre || autoSuggestion.subcategoria_dre);
-      const socioFinal = savedClass 
-        ? savedClass.socio_nome 
-        : (s.socio_nome || autoSuggestion.socio_nome);
+      const socioFinal = normalizarNomeSocio(
+        savedClass
+          ? savedClass.socio_nome
+          : (s.socio_nome || autoSuggestion.socio_nome)
+      );
       const isPendente = categoriaFinal === 'PENDENTE';
 
       const itemObj = {
@@ -736,7 +769,10 @@ export function calcularDRE({
         itensClassificadosPorCategoria[categoriaFinal].push(itemObj);
 
         // Agrupamento de Sócios
-        if (socioFinal && movimentacoesSocios[socioFinal]) {
+        if (socioFinal) {
+          if (!movimentacoesSocios[socioFinal]) {
+            movimentacoesSocios[socioFinal] = { proLabore: 0, distribuicao: 0, aporte: 0, itens: [] };
+          }
           movimentacoesSocios[socioFinal].itens.push(itemObj);
           if (categoriaFinal === 'PRO_LABORE_SOCIOS') {
             movimentacoesSocios[socioFinal].proLabore += val;
@@ -765,9 +801,11 @@ export function calcularDRE({
       const subcategoriaFinal = savedClass 
         ? savedClass.subcategoria_dre 
         : (e.subcategoria_dre || autoSuggestion.subcategoria_dre);
-      const socioFinal = savedClass 
-        ? savedClass.socio_nome 
-        : (e.socio_nome || autoSuggestion.socio_nome);
+      const socioFinal = normalizarNomeSocio(
+        savedClass
+          ? savedClass.socio_nome
+          : (e.socio_nome || autoSuggestion.socio_nome)
+      );
 
       const itemObj = {
         id: launchId,
@@ -789,7 +827,10 @@ export function calcularDRE({
       // Entradas que são movimentações de aportes ou empréstimos de sócios
       if (categoriaFinal === 'APORTE_EMPRESTIMO_SOCIO') {
         itensClassificadosPorCategoria.APORTE_EMPRESTIMO_SOCIO.push(itemObj);
-        if (socioFinal && movimentacoesSocios[socioFinal]) {
+        if (socioFinal) {
+          if (!movimentacoesSocios[socioFinal]) {
+            movimentacoesSocios[socioFinal] = { proLabore: 0, distribuicao: 0, aporte: 0, itens: [] };
+          }
           movimentacoesSocios[socioFinal].itens.push(itemObj);
           movimentacoesSocios[socioFinal].aporte += val;
         }
@@ -828,7 +869,7 @@ export function calcularDRE({
 
     const categoriaFinal = savedClass ? savedClass.categoria_dre : (g.dre_categoria || autoSuggestion.categoria_dre);
     const subcategoriaFinal = savedClass ? savedClass.subcategoria_dre : autoSuggestion.subcategoria_dre;
-    const socioFinal = savedClass ? savedClass.socio_nome : autoSuggestion.socio_nome;
+    const socioFinal = normalizarNomeSocio(savedClass ? savedClass.socio_nome : autoSuggestion.socio_nome);
 
     // Para evitar contagem dupla: se já houver uma saída no caixa com mesma data e valor aproximado, ignoramos ou sinalizamos
     const existeNoCaixa = (itensClassificadosPorCategoria[categoriaFinal] || []).some(
@@ -853,7 +894,10 @@ export function calcularDRE({
       }
       itensClassificadosPorCategoria[categoriaFinal].push(itemObj);
 
-      if (socioFinal && movimentacoesSocios[socioFinal]) {
+      if (socioFinal) {
+        if (!movimentacoesSocios[socioFinal]) {
+          movimentacoesSocios[socioFinal] = { proLabore: 0, distribuicao: 0, aporte: 0, itens: [] };
+        }
         movimentacoesSocios[socioFinal].itens.push(itemObj);
         if (categoriaFinal === 'PRO_LABORE_SOCIOS') {
           movimentacoesSocios[socioFinal].proLabore += val;
@@ -1016,6 +1060,7 @@ export function calcularDRE({
       receitaLiquida: receitaOperacionalLiquida,
       lucroBruto,
       margemBrutaPercent,
+      custosVariaveis,
       margemContribuicao,
       margemContribuicaoPercent,
       despesasFixasEstruturais,
@@ -1127,6 +1172,10 @@ export function calcularDRE({
       }
     ],
     socios: movimentacoesSocios,
+    totDistribuicaoLucros,
+    totProLabore,
+    totAportesSocios,
+    saldoLucroRetido,
     conciliacao: {
       entradasCaixa: totalEntradasCaixaMes,
       saidasCaixa: totalSaidasCaixaMes,
@@ -1157,6 +1206,7 @@ export function calcularAnaliseHorizontal(dreAtual, dreAnterior) {
   };
 
   return {
+    receitaBruta: calcVar(dreAtual.indicadores?.receitaBruta, dreAnterior.indicadores?.receitaBruta),
     receitaLiquida: calcVar(dreAtual.indicadores?.receitaLiquida, dreAnterior.indicadores?.receitaLiquida),
     lucroBruto: calcVar(dreAtual.indicadores?.lucroBruto, dreAnterior.indicadores?.lucroBruto),
     resultadoOperacional: calcVar(dreAtual.indicadores?.resultadoOperacional, dreAnterior.indicadores?.resultadoOperacional),
@@ -1206,11 +1256,15 @@ export function calcularComparativoAnual({
       receitaBruta: dreMes.indicadores.receitaBruta,
       receitaLiquida: dreMes.indicadores.receitaLiquida,
       custosDiretos,
+      custosVariaveis: dreMes.indicadores.custosVariaveis,
+      margemContribuicao: dreMes.indicadores.margemContribuicao,
       lucroBruto: dreMes.indicadores.lucroBruto,
       margemBrutaPercent: dreMes.indicadores.margemBrutaPercent,
       despesasOperacionais,
+      despesasFixasEstruturais: dreMes.indicadores.despesasFixasEstruturais,
       resultadoOperacional: dreMes.indicadores.resultadoOperacional,
       margemOperacionalPercent: dreMes.indicadores.margemOperacionalPercent,
+      resultadoFinanceiro: dreMes.indicadores.resultadoFinanceiro,
       lucroLiquido: dreMes.indicadores.lucroLiquido,
       margemLiquidaPercent: dreMes.indicadores.margemLiquidaPercent,
       pontoEquilibrio: dreMes.indicadores.pontoEquilibrio,

@@ -3,6 +3,7 @@ import { Link, useNavigate } from 'react-router-dom';
 import { supabase } from '../lib/supabase';
 import { consultarPlaca } from '../lib/placaApi';
 import { calcularPrioridade } from '../lib/prioridade';
+import { parseProgresso } from '../lib/avaliacaoSite';
 
 const getTodayLocalDateString = () => {
   const today = new Date();
@@ -21,24 +22,6 @@ const getMaxLocalDateString = () => {
   } else {
     return `${currentYear}-12-31`;
   }
-};
-
-const parseProgresso = (status, avaliacaoSite) => {
-  if (status === 'Finalizado') {
-    return { passo: 4, ponto: 'Serviço Concluído' };
-  }
-  
-  if (avaliacaoSite && avaliacaoSite.includes('|')) {
-    const [passoStr, ponto] = avaliacaoSite.split(' | ');
-    const passo = parseInt(passoStr, 10);
-    return { passo: isNaN(passo) ? 0 : passo, ponto: ponto || '' };
-  }
-  
-  if (status === 'Agendado') {
-    return { passo: 0, ponto: 'Agendamento Confirmado' };
-  }
-  
-  return { passo: 0, ponto: 'Orçamento Recebido' };
 };
 
 const ClientDashboard = () => {

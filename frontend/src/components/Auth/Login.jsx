@@ -1,7 +1,8 @@
-import React, { useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { supabase } from '../../lib/supabase';
 import { Link, useNavigate } from 'react-router-dom';
 import { translateError } from '../../lib/errorTranslations';
+import './auth-login.css';
 
 const Login = () => {
   const navigate = useNavigate();
@@ -29,7 +30,7 @@ const Login = () => {
         loginEmail = `${cpfLimpo}@kairos.temp`;
       }
 
-      let { data, error } = await supabase.auth.signInWithPassword({
+      let { error } = await supabase.auth.signInWithPassword({
         email: loginEmail,
         password: senha
       });
@@ -41,7 +42,6 @@ const Login = () => {
           password: senha
         });
         if (!retry.error) {
-          data = retry.data;
           error = null;
         }
       }
@@ -61,33 +61,48 @@ const Login = () => {
   };
 
   return (
-    <div style={{ minHeight: '100vh', backgroundColor: '#0a0a0c', color: '#fff', display: 'flex', justifyContent: 'center', alignItems: 'center', padding: '40px 20px' }}>
-      <form onSubmit={handleSubmit} className="glass" style={{ padding: '40px', maxWidth: '400px', width: '100%', borderRadius: '12px' }}>
-        <h2 style={{ color: 'var(--accent-color, #ae0d05)', marginBottom: '10px', textAlign: 'center' }}>Login do Cliente</h2>
-        <p style={{ color: '#aaa', marginBottom: '30px', textAlign: 'center' }}>Acesse sua área restrita Kairós.</p>
-        
-        <div className="form-group">
-          <label>E-mail ou CPF</label>
-          <input type="text" required value={email} onChange={e => setEmail(e.target.value)} placeholder="ex: joao@email.com ou 123.456.789-00" />
-        </div>
-        
-        <div className="form-group" style={{ marginBottom: '10px' }}>
-          <label>Senha</label>
-          <input type="password" required value={senha} onChange={e => setSenha(e.target.value)} />
-        </div>
-        
-        <div style={{ textAlign: 'right', marginBottom: '20px' }}>
-          <Link to="/esqueci-senha" style={{ color: '#aaa', fontSize: '0.9rem', textDecoration: 'none' }}>Esqueci minha senha</Link>
+    <div className="cli-login-page">
+      <form onSubmit={handleSubmit} className="cli-login-card">
+        <h2 className="cli-login-title">Login do Cliente</h2>
+        <p className="cli-login-sub">Acesse sua área restrita Kairós.</p>
+
+        <div className="cli-login-field">
+          <label htmlFor="cli-login-email">E-mail ou CPF</label>
+          <input
+            id="cli-login-email"
+            type="text"
+            autoComplete="username"
+            required
+            value={email}
+            onChange={e => setEmail(e.target.value)}
+            placeholder="ex: joao@email.com ou 123.456.789-00"
+          />
         </div>
 
-        {errorMessage && <div style={{ color: '#f87171', marginBottom: '20px', fontWeight: 'bold' }}>⚠️ {errorMessage}</div>}
-        
-        <button type="submit" className="btn" style={{ width: '100%' }} disabled={status === 'loading'}>
+        <div className="cli-login-field is-tight">
+          <label htmlFor="cli-login-senha">Senha</label>
+          <input
+            id="cli-login-senha"
+            type="password"
+            autoComplete="current-password"
+            required
+            value={senha}
+            onChange={e => setSenha(e.target.value)}
+          />
+        </div>
+
+        <div className="cli-login-forgot">
+          <Link to="/esqueci-senha">Esqueci minha senha</Link>
+        </div>
+
+        {errorMessage && <p className="cli-login-error">⚠️ {errorMessage}</p>}
+
+        <button type="submit" className="cli-login-btn" disabled={status === 'loading'}>
           {status === 'loading' ? 'Entrando...' : 'Entrar'}
         </button>
 
-        <p style={{ textAlign: 'center', marginTop: '20px', color: '#aaa' }}>
-          Não tem conta? <Link to="/cadastro" style={{ color: 'var(--accent-color, #ae0d05)', fontWeight: 'bold' }}>Cadastre-se</Link>
+        <p className="cli-login-footer">
+          Não tem conta? <Link to="/cadastro">Cadastre-se</Link>
         </p>
       </form>
     </div>
