@@ -13,6 +13,7 @@ import {
   CENTROS_DE_CUSTO 
 } from '../../lib/dreCalculator';
 import { saveDREClassificacoesBatch } from '../../lib/dreStorage';
+import { hojeLocal, mesAtualLocal, deslocarMesesLocal, extrairDataYMD, formatDateLocalBR } from '../../lib/dateUtils';
 
 // Funções utilitárias seguras para blindagem contra dados nulos/corrompidos
 const safeArray = (val) => {
@@ -31,16 +32,8 @@ const safeArray = (val) => {
 
 const formatIsoDate = (d) => {
   if (!d) return '--/--/----';
-  try {
-    const clean = String(d).split('T')[0];
-    const parts = clean.split('-');
-    if (parts.length === 3) {
-      return `${parts[2]}/${parts[1]}/${parts[0]}`;
-    }
-    return String(d);
-  } catch {
-    return '--/--/----';
-  }
+  const formatted = formatDateLocalBR(d);
+  return formatted === '-' ? String(d) : formatted;
 };
 
 // Obter URL do print da conta (comprovante bancário) com tolerância a formatos
@@ -314,7 +307,7 @@ const FluxoCaixa = ({ initialSubTab = 'diario' }) => {
   }, [initialSubTab]);
 
   // Estados do rascunho / novo fechamento
-  const [dataCaixa, setDataCaixa] = useState(new Date().toISOString().split('T')[0]);
+  const [dataCaixa, setDataCaixa] = useState(() => hojeLocal());
   
   // Valores Anteriores (Início do Dia)
   const [fundoCaixaAnterior, setFundoCaixaAnterior] = useState('0');
@@ -405,7 +398,7 @@ const FluxoCaixa = ({ initialSubTab = 'diario' }) => {
   const [driveUploadStatus, setDriveUploadStatus] = useState('idle'); // 'idle' | 'loading' | 'success' | 'error'
 
   // Consolidado e Modal de Histórico Completo
-  const [selectedYear, setSelectedYear] = useState(new Date().getFullYear());
+  const [selectedYear, setSelectedYear] = useState(() => Number(mesAtualLocal().slice(0, 4)));
   const [expandedMonth, setExpandedMonth] = useState(null);
   const [expandedDayItems, setExpandedDayItems] = useState({});
   const [showFullHistoryModal, setShowFullHistoryModal] = useState(false);
@@ -440,7 +433,7 @@ const FluxoCaixa = ({ initialSubTab = 'diario' }) => {
       await loadDraft();
       if (!isMounted) return;
 
-      const hoje = new Date().toISOString().split('T')[0];
+      const hoje = hojeLocal();
       const draftStr = localStorage.getItem('kadosh_fluxo_caixa_draft');
       if (!draftStr) {
         applyPreviousClosureBalances(hoje, hData);
@@ -477,7 +470,7 @@ const FluxoCaixa = ({ initialSubTab = 'diario' }) => {
 
       if (error || !paidBudgets || !Array.isArray(paidBudgets)) return;
 
-      const matching = paidBudgets.filter(b => b && b.data_pagamento === targetDate);
+      const matching = paidBudgets.filter(b => b && extrairDataYMD(b.data_pagamento, { convertTimestamp: true }) === targetDate);
       if (matching.length === 0) return;
 
       setEntradas(currentEntradas => {
@@ -540,7 +533,7 @@ const FluxoCaixa = ({ initialSubTab = 'diario' }) => {
         } catch (e) {}
       }
 
-      const matching = paidGastos.filter(g => g && g.data_pagamento === targetDate);
+      const matching = paidGastos.filter(g => g && extrairDataYMD(g.data_pagamento, { convertTimestamp: true }) === targetDate);
       if (matching.length === 0) return;
 
       setSaidas(currentSaidas => {
@@ -594,7 +587,7 @@ const FluxoCaixa = ({ initialSubTab = 'diario' }) => {
       const detail = event.detail;
       if (!detail) return;
 
-      const pDate = detail.data_pagamento || new Date().toISOString().split('T')[0];
+      const pDate = extrairDataYMD(detail.data_pagamento, { convertTimestamp: true }) || hojeLocal();
       if (pDate === dataCaixa) {
         setEntradas(current => {
           const currentList = safeArray(current);
@@ -621,7 +614,7 @@ const FluxoCaixa = ({ initialSubTab = 'diario' }) => {
       const detail = event.detail;
       if (!detail) return;
 
-      const pDate = detail.data_pagamento || new Date().toISOString().split('T')[0];
+      const pDate = extrairDataYMD(detail.data_pagamento, { convertTimestamp: true }) || hojeLocal();
       if (pDate === dataCaixa) {
         setSaidas(current => {
           const currentList = safeArray(current);
@@ -769,7 +762,7 @@ const FluxoCaixa = ({ initialSubTab = 'diario' }) => {
         .maybeSingle();
 
       if (!error && data) {
-        if (data.data_caixa) setDataCaixa(String(data.data_caixa));
+        if (data.data_caixa) setDataCaixa(extrairDataYMD(data.data_caixa) || hojeLocal());
         if (data.fundo_caixa_anterior != null) setFundoCaixaAnterior(String(data.fundo_caixa_anterior));
         if (data.dinheiro_empresa_anterior != null) setDinheiroEmpresaAnterior(String(data.dinheiro_empresa_anterior));
         if (data.fundo_reserva_anterior != null) setFundoReservaAnterior(String(data.fundo_reserva_anterior));
@@ -792,7 +785,7 @@ const FluxoCaixa = ({ initialSubTab = 'diario' }) => {
       if (draftStr) {
         const draft = JSON.parse(draftStr);
         if (draft && typeof draft === 'object') {
-          if (draft.dataCaixa) setDataCaixa(String(draft.dataCaixa));
+          if (draft.dataCaixa) setDataCaixa(extrairDataYMD(draft.dataCaixa) || hojeLocal());
           if (draft.fundoCaixaAnterior != null) setFundoCaixaAnterior(String(draft.fundoCaixaAnterior));
           if (draft.dinheiroEmpresaAnterior != null) setDinheiroEmpresaAnterior(String(draft.dinheiroEmpresaAnterior));
           if (draft.fundoReservaAnterior != null) setFundoReservaAnterior(String(draft.fundoReservaAnterior));
@@ -1022,7 +1015,7 @@ const FluxoCaixa = ({ initialSubTab = 'diario' }) => {
     }
 
     // Resetar campos
-    setDataCaixa(new Date().toISOString().split('T')[0]);
+    setDataCaixa(hojeLocal());
     setEntradas([{ 
       descricao: '', 
       valor: '', 
@@ -1365,6 +1358,7 @@ const FluxoCaixa = ({ initialSubTab = 'diario' }) => {
       if (error) throw error;
 
       // 2. Sincronizar em lote com as Classificações da DRE
+      let dreIntegrada;
       try {
         const mesCompetencia = dataCaixa.substring(0, 7);
         const lotesDRE = [];
@@ -1415,13 +1409,17 @@ const FluxoCaixa = ({ initialSubTab = 'diario' }) => {
 
         if (lotesDRE.length > 0) {
           await saveDREClassificacoesBatch(lotesDRE);
+          dreIntegrada = true;
+        } else {
+          dreIntegrada = true;
         }
       } catch (errDRE) {
         console.warn('Aviso ao sincronizar classificações contábeis da DRE:', errDRE);
+        dreIntegrada = false;
       }
 
       // Limpar rascunho apenas se for fechamento de hoje
-      const hoje = new Date().toISOString().split('T')[0];
+      const hoje = hojeLocal();
       if (dataCaixa === hoje) {
         localStorage.removeItem('kadosh_fluxo_caixa_draft');
       }
@@ -1437,8 +1435,10 @@ const FluxoCaixa = ({ initialSubTab = 'diario' }) => {
       // Atualizar histórico
       const updatedHistory = await fetchHistorico();
       resetForm(updatedHistory);
-      
-      alert('Fechamento de caixa salvo com sucesso no sistema e integrado à DRE! Para enviar o PDF para o Google Drive, clique no botão "☁️ Enviar para o Drive".');
+
+      alert(dreIntegrada
+        ? 'Fechamento de caixa salvo com sucesso no sistema e integrado à DRE! Para enviar o PDF para o Google Drive, clique no botão "☁️ Enviar para o Drive".'
+        : 'Fechamento de caixa salvo com sucesso no sistema, porém houve falha ao sincronizar automaticamente os itens com a DRE. Revise as classificações no módulo DRE.');
     } catch (err) {
       console.warn('Erro ao salvar no banco, salvando cópia local em localStorage:', err.message);
 
@@ -1455,7 +1455,8 @@ const FluxoCaixa = ({ initialSubTab = 'diario' }) => {
       localStorage.setItem('kadosh_fluxo_caixa', JSON.stringify(updated));
       setHistorico(updated);
 
-      // Sincronizar em lote com as Classificações locais da DRE
+      // Sincronizar em lote com as Classificações da DRE (somente se online responder)
+      let dreLocalIntegrada;
       try {
         const mesCompetencia = dataCaixa.substring(0, 7);
         const lotesDRE = [];
@@ -1506,14 +1507,22 @@ const FluxoCaixa = ({ initialSubTab = 'diario' }) => {
 
         if (lotesDRE.length > 0) {
           await saveDREClassificacoesBatch(lotesDRE);
+          dreLocalIntegrada = true;
+        } else {
+          dreLocalIntegrada = true;
         }
-      } catch (errLocalDRE) {}
+      } catch (errLocalDRE) {
+        console.warn('Aviso ao sincronizar classificações contábeis da DRE (modo local):', errLocalDRE);
+        dreLocalIntegrada = false;
+      }
 
-      const hoje = new Date().toISOString().split('T')[0];
+      const hoje = hojeLocal();
       if (dataCaixa === hoje) {
         localStorage.removeItem('kadosh_fluxo_caixa_draft');
       }
-      alert('Fechamento gravado localmente no navegador (localStorage) e integrado à DRE. Para enviar o PDF para o Google Drive, clique no botão "☁️ Enviar para o Drive".');
+      alert(dreLocalIntegrada
+        ? 'Fechamento gravado localmente no navegador (localStorage) e integrado à DRE. Para enviar o PDF para o Google Drive, clique no botão "☁️ Enviar para o Drive".'
+        : 'Fechamento gravado localmente no navegador (localStorage), porém a sincronização automática com a DRE falhou por falta de conexão ou erro no servidor. Quando reconectar, revise os lançamentos na aba DRE.');
       resetForm(updated);
     } finally {
       setSaving(false);
@@ -1521,7 +1530,7 @@ const FluxoCaixa = ({ initialSubTab = 'diario' }) => {
   };
 
   const resetForm = (historyList = historico) => {
-    const hoje = new Date().toISOString().split('T')[0];
+    const hoje = hojeLocal();
     setDataCaixa(hoje);
     
     // Herda valores do fechamento recém-gravado
@@ -1654,10 +1663,11 @@ const FluxoCaixa = ({ initialSubTab = 'diario' }) => {
     // Filtra o histórico pelo ano selecionado com proteção contra nulos
     safeArray(historico).forEach(fechamento => {
       if (!fechamento || !fechamento.data) return;
-      const cleanDate = String(fechamento.data).split('T')[0];
-      const date = new Date(cleanDate + 'T00:00:00');
-      if (date.getFullYear() === selectedYear) {
-        const mIdx = date.getMonth();
+      const cleanDate = extrairDataYMD(fechamento.data);
+      if (!cleanDate) return;
+      const [anoStr, mesStr] = cleanDate.split('-');
+      if (Number(anoStr) === selectedYear) {
+        const mIdx = Number(mesStr) - 1;
         if (monthsData[mIdx]) {
           monthsData[mIdx].fechamentos.push(fechamento);
           const entList = safeArray(fechamento.entradas);
@@ -1709,7 +1719,8 @@ const FluxoCaixa = ({ initialSubTab = 'diario' }) => {
     // 1. Fechamentos do histórico
     safeArray(historico).forEach(fechamento => {
       if (!fechamento || !fechamento.data) return;
-      const fData = String(fechamento.data).split('T')[0];
+      const fData = extrairDataYMD(fechamento.data);
+      if (!fData) return;
       const fId = fechamento.id;
 
       // Entradas
@@ -1747,8 +1758,8 @@ const FluxoCaixa = ({ initialSubTab = 'diario' }) => {
 
     // 2. Rascunho de hoje (se ainda não houver fechamento salvo para hoje)
     if (incluirRascunhoHoje && dataCaixa) {
-      const cleanHoje = String(dataCaixa).split('T')[0];
-      const jaExisteHoje = safeArray(historico).some(f => f && String(f.data).split('T')[0] === cleanHoje);
+      const cleanHoje = extrairDataYMD(dataCaixa);
+      const jaExisteHoje = cleanHoje && safeArray(historico).some(f => f && extrairDataYMD(f.data) === cleanHoje);
       if (!jaExisteHoje) {
         safeArray(entradas).forEach((ent, idx) => {
           if (!ent || (!ent.descricao && !ent.valor)) return;
@@ -1785,16 +1796,10 @@ const FluxoCaixa = ({ initialSubTab = 'diario' }) => {
   }, [historico, incluirRascunhoHoje, dataCaixa, entradas, saidas]);
 
   const filteredTransactions = useMemo(() => {
-    const today = new Date();
-    const todayStr = today.toISOString().split('T')[0];
-    const currentYear = today.getFullYear();
-    const currentMonth = (today.getMonth() + 1).toString().padStart(2, '0');
-    const currentYearMonth = `${currentYear}-${currentMonth}`;
-
-    const prevMonthDate = new Date(currentYear, today.getMonth() - 1, 1);
-    const prevYear = prevMonthDate.getFullYear();
-    const prevMonth = (prevMonthDate.getMonth() + 1).toString().padStart(2, '0');
-    const prevYearMonth = `${prevYear}-${prevMonth}`;
+    const todayStr = hojeLocal();
+    const currentYearMonth = mesAtualLocal();
+    const currentYear = currentYearMonth.slice(0, 4);
+    const prevYearMonth = deslocarMesesLocal(currentYearMonth, -1);
 
     return allTransactions.filter(item => {
       // Tipo
@@ -1867,7 +1872,7 @@ const FluxoCaixa = ({ initialSubTab = 'diario' }) => {
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.href = url;
-    link.download = `Extrato_Lancamentos_Kairos_${new Date().toISOString().split('T')[0]}.csv`;
+    link.download = `Extrato_Lancamentos_Kairos_${hojeLocal()}.csv`;
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
@@ -2707,7 +2712,7 @@ const FluxoCaixa = ({ initialSubTab = 'diario' }) => {
                 onChange={(e) => setSelectedYear(parseInt(e.target.value))}
                 style={{ padding: '8px 16px', background: '#0a0a0c', border: '1px solid #333', borderRadius: '6px', color: '#fff', fontWeight: 'bold' }}
               >
-                {Array.from({ length: 6 }, (_, i) => new Date().getFullYear() - 3 + i).map(year => (
+                {Array.from({ length: 6 }, (_, i) => Number(mesAtualLocal().slice(0, 4)) - 3 + i).map(year => (
                   <option key={year} value={year}>{year}</option>
                 ))}
               </select>

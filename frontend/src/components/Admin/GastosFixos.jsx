@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { createPortal } from 'react-dom';
 import { supabase } from '../../lib/supabase';
+import { hojeLocal, extrairDataYMD, formatDateLocalBR } from '../../lib/dateUtils';
 import { registrarLog } from '../../services/logService';
 import './gastos.css';
 
@@ -30,31 +31,33 @@ const RECORRENCIAS = [
 
 // Funções de Cálculo de Datas e Parcelamento
 function addIntervalToDate(dateStr, recorrencia, step) {
-  if (!dateStr) return '';
-  const [ano, mes, dia] = dateStr.split('-').map(Number);
-  const dt = new Date(ano, mes - 1, dia);
+  const ymd = extrairDataYMD(dateStr);
+  if (!ymd) return '';
+  const [ano, mes, dia] = ymd.split('-').map(Number);
+  const dt = new Date(Date.UTC(ano, mes - 1, dia));
 
   if (recorrencia === 'semanal') {
-    dt.setDate(dt.getDate() + 7 * step);
+    dt.setUTCDate(dt.getUTCDate() + 7 * step);
   } else if (recorrencia === 'quinzenal') {
-    dt.setDate(dt.getDate() + 15 * step);
-  } else if (recorrencia === 'mensal') {
-    const origDay = dia;
-    dt.setMonth(dt.getMonth() + step);
-    if (dt.getDate() !== origDay) {
-      dt.setDate(0); // Último dia do mês correto caso o mês seguinte tenha menos dias
+    dt.setUTCDate(dt.getUTCDate() + 15 * step);
+  } else {
+    const monthsDelta =
+      recorrencia === 'mensal' ? step :
+      recorrencia === 'trimestral' ? 3 * step :
+      recorrencia === 'semestral' ? 6 * step :
+      recorrencia === 'anual' ? 12 * step : 0;
+
+    if (monthsDelta !== 0) {
+      dt.setUTCMonth(dt.getUTCMonth() + monthsDelta);
+      if (dt.getUTCDate() !== dia) {
+        dt.setUTCDate(0); // Último dia do mês alvo caso tenha menos dias (ex: 31 -> 28/29/30)
+      }
     }
-  } else if (recorrencia === 'trimestral') {
-    dt.setMonth(dt.getMonth() + 3 * step);
-  } else if (recorrencia === 'semestral') {
-    dt.setMonth(dt.getMonth() + 6 * step);
-  } else if (recorrencia === 'anual') {
-    dt.setFullYear(dt.getFullYear() + step);
   }
 
-  const y = dt.getFullYear();
-  const m = String(dt.getMonth() + 1).padStart(2, '0');
-  const d = String(dt.getDate()).padStart(2, '0');
+  const y = dt.getUTCFullYear();
+  const m = String(dt.getUTCMonth() + 1).padStart(2, '0');
+  const d = String(dt.getUTCDate()).padStart(2, '0');
   return `${y}-${m}-${d}`;
 }
 
@@ -104,7 +107,7 @@ export default function GastosFixos() {
   const [valor, setValor] = useState('');
   const [tipoCadastro, setTipoCadastro] = useState('simples'); // 'simples' (mensal contínuo) ou 'parcelado' (agrupado em parcelas)
   const [modoParcelas, setModoParcelas] = useState('data_final'); // 'data_final' ou 'qtd_parcelas'
-  const [dataVencimento, setDataVencimento] = useState(new Date().toISOString().split('T')[0]);
+  const [dataVencimento, setDataVencimento] = useState(() => hojeLocal());
   const [dataFinal, setDataFinal] = useState('');
   const [qtdParcelas, setQtdParcelas] = useState('3');
   const [recorrencia, setRecorrencia] = useState('mensal');
@@ -123,19 +126,15 @@ export default function GastosFixos() {
   const [alertStatusMessage, setAlertStatusMessage] = useState(null);
 
   // Auxiliares de Datas
-  const hojeStr = new Date().toISOString().split('T')[0];
+  const hojeStr = hojeLocal();
 
   const getDaysDiff = (dateStr) => {
-    if (!dateStr) return null;
-    const [ano, mes, dia] = dateStr.split('-').map(Number);
-    const dt = new Date(ano, mes - 1, dia);
-    dt.setHours(0, 0, 0, 0);
-
-    const hoje = new Date();
-    hoje.setHours(0, 0, 0, 0);
-
-    const diffTempo = dt.getTime() - hoje.getTime();
-    return Math.ceil(diffTempo / (1000 * 60 * 60 * 24));
+    const ymd = extrairDataYMD(dateStr);
+    if (!ymd) return null;
+    const [ano, mes, dia] = ymd.split('-').map(Number);
+    const [hy, hm, hd] = hojeStr.split('-').map(Number);
+    const diffMs = Date.UTC(ano, mes - 1, dia) - Date.UTC(hy, hm - 1, hd);
+    return Math.round(diffMs / 86400000);
   };
 
   const formatCurrency = (val) => {
@@ -143,9 +142,8 @@ export default function GastosFixos() {
   };
 
   const formatDate = (dateStr) => {
-    if (!dateStr) return '—';
-    const [y, m, d] = dateStr.split('-');
-    return `${d}/${m}/${y}`;
+    const formatted = formatDateLocalBR(dateStr);
+    return formatted === '-' ? '—' : formatted;
   };
 
   // Carregar Gastos Fixos (Supabase + localStorage fallback)

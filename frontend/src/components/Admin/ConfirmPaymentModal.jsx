@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { supabase } from '../../lib/supabase';
 import { parseAvaliacaoSite } from '../../lib/avaliacaoSite';
+import { hojeLocal } from '../../lib/dateUtils';
 import { registrarLog } from '../../services/logService';
 
 const ConfirmPaymentModal = ({ atendimento, onClose, onPaymentConfirmed, isQuitacaoSaldo = false }) => {
@@ -43,7 +44,7 @@ const ConfirmPaymentModal = ({ atendimento, onClose, onPaymentConfirmed, isQuita
     setSalvando(true);
     setErro('');
 
-    const hoje = new Date().toISOString().split('T')[0];
+    const hoje = hojeLocal();
 
     try {
       const avaliacaoObj = parseAvaliacaoSite(atendimento?.avaliacaoSite);

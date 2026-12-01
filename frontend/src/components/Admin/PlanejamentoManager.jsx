@@ -9,6 +9,7 @@ import {
   calcularOrcadoVsRealizado 
 } from '../../lib/planejamentoCalculator';
 import { fetchFinanceiroMetas, saveFinanceiroMetas } from '../../lib/dreStorage';
+import { hojeLocal, mesAtualLocal } from '../../lib/dateUtils';
 
 const formatCurrency = (val) => {
   return (parseFloat(val) || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
@@ -16,10 +17,7 @@ const formatCurrency = (val) => {
 
 export const PlanejamentoManager = () => {
   // Período
-  const [selectedMonth, setSelectedMonth] = useState(() => {
-    const now = new Date();
-    return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
-  });
+  const [selectedMonth, setSelectedMonth] = useState(() => mesAtualLocal());
 
   const [activeSubTab, setActiveSubTab] = useState('cockpit'); // 'cockpit' | 'metas' | 'orcamento' | 'cenarios' | 'simulador'
   const [considerarSabado, setConsiderarSabado] = useState(true);
@@ -168,7 +166,7 @@ export const PlanejamentoManager = () => {
 
   const alertasFinanceiros = useMemo(() => {
     const list = [];
-    const hoje = new Date().toISOString().split('T')[0];
+    const hoje = hojeLocal();
     const vencidos = contasPagarMes.filter(g => g.data_vencimento && g.data_vencimento < hoje);
     if (vencidos.length > 0) {
       list.push({ tipo: 'erro', texto: `🚨 ${vencidos.length} conta(s) a pagar com vencimento atrasado no mês!` });

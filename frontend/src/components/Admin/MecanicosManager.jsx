@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { supabase } from '../../lib/supabase';
 import { parseAvaliacaoSite } from '../../lib/avaliacaoSite';
+import { mesAtualLocal, extrairDataYMD, formatDateLocalBR } from '../../lib/dateUtils';
 import EditBudgetModal from './EditBudgetModal';
 import { pdf } from '@react-pdf/renderer';
 import { ComissaoPDF } from './ComissaoPDF';
@@ -26,7 +27,7 @@ const MecanicosManager = () => {
 
   // Filtros de Comissões
   const [selectedMecanicoId, setSelectedMecanicoId] = useState('todos');
-  const [selectedMonth, setSelectedMonth] = useState(new Date().toISOString().substring(0, 7)); // 'YYYY-MM'
+  const [selectedMonth, setSelectedMonth] = useState(() => mesAtualLocal()); // 'YYYY-MM'
   const [tipoPeriodo, setTipoPeriodo] = useState('mes'); // 'mes' | 'custom'
   const [dataInicio, setDataInicio] = useState('');
   const [dataFim, setDataFim] = useState('');
@@ -121,13 +122,14 @@ const MecanicosManager = () => {
 
       // Filtrar pelo período selecionado e pelo mecânico selecionado
       const filtrados = (data || []).filter(item => {
-        if (!item.data_pagamento) return false;
-        
+        const dtPag = extrairDataYMD(item.data_pagamento, { convertTimestamp: true });
+        if (!dtPag) return false;
+
         if (tipoPeriodo === 'mes') {
-          if (!item.data_pagamento.startsWith(selectedMonth)) return false;
+          if (!dtPag.startsWith(selectedMonth)) return false;
         } else {
-          if (dataInicio && item.data_pagamento < dataInicio) return false;
-          if (dataFim && item.data_pagamento > dataFim) return false;
+          if (dataInicio && dtPag < dataInicio) return false;
+          if (dataFim && dtPag > dataFim) return false;
         }
         
         if (selectedMecanicoId === 'todos') return true;
@@ -327,10 +329,7 @@ const MecanicosManager = () => {
   };
 
   const formatDate = (dateStr) => {
-    if (!dateStr) return '-';
-    const parts = dateStr.split('-');
-    if (parts.length === 3) return `${parts[2]}/${parts[1]}/${parts[0]}`;
-    return dateStr;
+    return formatDateLocalBR(dateStr);
   };
 
   const handleDeleteMecanico = async (id, nome) => {

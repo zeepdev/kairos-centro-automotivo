@@ -3,12 +3,38 @@ import { supabase } from './supabase';
 const LS_CLASSIFICACOES = 'kadosh_dre_classificacoes';
 const LS_FECHAMENTOS = 'kadosh_dre_fechamentos';
 const LS_AJUSTES = 'kadosh_dre_ajustes';
+const LS_METAS = 'kadosh_financeiro_metas';
+
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+export function gerarUUID() {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return crypto.randomUUID();
+  }
+  return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (c) => {
+    const r = (Math.random() * 16) | 0;
+    const v = c === 'x' ? r : (r & 0x3) | 0x8;
+    return v.toString(16);
+  });
+}
 
 // Helper de localStorage com try/catch
 function getLocalItem(key, defaultValue = []) {
   try {
     const raw = localStorage.getItem(key);
-    return raw ? JSON.parse(raw) : defaultValue;
+    if (!raw) return defaultValue;
+    const parsed = JSON.parse(raw);
+    if (parsed === null || parsed === undefined) return defaultValue;
+    if (Array.isArray(defaultValue) && !Array.isArray(parsed)) return defaultValue;
+    if (
+      defaultValue &&
+      typeof defaultValue === 'object' &&
+      !Array.isArray(defaultValue) &&
+      (typeof parsed !== 'object' || Array.isArray(parsed))
+    ) {
+      return defaultValue;
+    }
+    return parsed;
   } catch (e) {
     console.warn(`Erro ao ler ${key} local:`, e);
     return defaultValue;
@@ -35,17 +61,19 @@ export async function fetchDREClassificacoes(mesCompetencia) {
     }
     const { data, error } = await query;
     if (error) throw error;
-    if (data && data.length > 0) {
-      // Mesclar no localStorage para manter cache atualizado
-      const local = getLocalItem(LS_CLASSIFICACOES, []);
-      const map = new Map();
-      local.forEach(item => map.set(item.id, item));
-      data.forEach(item => map.set(item.id, item));
-      setLocalItem(LS_CLASSIFICACOES, Array.from(map.values()));
+    if (Array.isArray(data)) {
+      // Sincroniza o cache local mesmo quando o período retornar [] (evita cache zumbi)
+      if (mesCompetencia) {
+        const local = getLocalItem(LS_CLASSIFICACOES, []);
+        const outros = local.filter(item => item.mes_competencia !== mesCompetencia);
+        setLocalItem(LS_CLASSIFICACOES, [...outros, ...data]);
+      } else {
+        setLocalItem(LS_CLASSIFICACOES, data);
+      }
       return data;
     }
   } catch (err) {
-    // Falha silenciosa no Supabase -> fallback seguro no localStorage
+    console.warn('Falha ao buscar dre_classificacoes no Supabase, usando cache local:', err?.message || err);
   }
 
   const local = getLocalItem(LS_CLASSIFICACOES, []);
@@ -61,7 +89,13 @@ export async function saveDREClassificacao(classificacao) {
     updated_at: new Date().toISOString()
   };
 
-  // 1. Atualizar localmente
+  const { error } = await supabase.from('dre_classificacoes').upsert([item]);
+  if (error) {
+    console.error('Erro ao salvar classificação DRE no Supabase:', error);
+    throw new Error(error.message || 'Erro ao salvar classificação DRE no banco de dados.');
+  }
+
+  // Atualiza cache local somente após persistência confirmada no servidor
   const local = getLocalItem(LS_CLASSIFICACOES, []);
   const index = local.findIndex(c => c.id === item.id);
   if (index >= 0) {
@@ -71,35 +105,28 @@ export async function saveDREClassificacao(classificacao) {
   }
   setLocalItem(LS_CLASSIFICACOES, local);
 
-  // 2. Tentar persistir no Supabase
-  try {
-    await supabase.from('dre_classificacoes').upsert([item]);
-  } catch (e) {
-    // Ignora se tabela ainda não criada no SQL
-  }
-
   return item;
 }
 
 export async function saveDREClassificacoesBatch(list) {
   if (!list || list.length === 0) return [];
 
+  const timestamp = new Date().toISOString();
+  const payload = list.map(i => ({ ...i, updated_at: i.updated_at || timestamp }));
+
+  const { error } = await supabase.from('dre_classificacoes').upsert(payload);
+  if (error) {
+    console.error('Erro ao salvar lote de classificações DRE no Supabase:', error);
+    throw new Error(error.message || 'Erro ao salvar lote de classificações DRE no banco de dados.');
+  }
+
   const local = getLocalItem(LS_CLASSIFICACOES, []);
   const map = new Map();
   local.forEach(i => map.set(i.id, i));
-  list.forEach(i => {
-    map.set(i.id, { ...i, updated_at: new Date().toISOString() });
-  });
-  const updatedList = Array.from(map.values());
-  setLocalItem(LS_CLASSIFICACOES, updatedList);
+  payload.forEach(i => map.set(i.id, i));
+  setLocalItem(LS_CLASSIFICACOES, Array.from(map.values()));
 
-  try {
-    await supabase.from('dre_classificacoes').upsert(list);
-  } catch (e) {
-    // Ignora se tabela ainda não criada no SQL
-  }
-
-  return list;
+  return payload;
 }
 
 // ==========================================
@@ -114,14 +141,18 @@ export async function fetchDREFechamento(mesAno) {
       .eq('mes_ano', mesAno)
       .maybeSingle();
 
-    if (!error && data) {
-      const local = getLocalItem(LS_FECHAMENTOS, {});
+    if (error) throw error;
+
+    const local = getLocalItem(LS_FECHAMENTOS, {});
+    if (data) {
       local[mesAno] = data;
-      setLocalItem(LS_FECHAMENTOS, local);
-      return data;
+    } else {
+      delete local[mesAno];
     }
+    setLocalItem(LS_FECHAMENTOS, local);
+    return data || null;
   } catch (e) {
-    // Fallback
+    console.warn('Falha ao buscar fechamento DRE no Supabase, usando cache local:', e?.message || e);
   }
 
   const local = getLocalItem(LS_FECHAMENTOS, {});
@@ -139,31 +170,36 @@ export async function saveDREFechamento(mesAno, dadosDre, encerradoPor, observac
     updated_at: new Date().toISOString()
   };
 
+  const { error } = await supabase.from('dre_fechamentos').upsert([payload]);
+  if (error) {
+    console.error('Erro ao gravar fechamento DRE no Supabase:', error);
+    throw new Error(error.message || 'Erro ao gravar fechamento da DRE no banco de dados.');
+  }
+
   const local = getLocalItem(LS_FECHAMENTOS, {});
   local[mesAno] = payload;
   setLocalItem(LS_FECHAMENTOS, local);
-
-  try {
-    await supabase.from('dre_fechamentos').upsert([payload]);
-  } catch (e) {}
 
   return payload;
 }
 
 export async function reabrirDREFechamento(mesAno) {
+  const { error } = await supabase
+    .from('dre_fechamentos')
+    .update({ status: 'aberto', updated_at: new Date().toISOString() })
+    .eq('mes_ano', mesAno);
+
+  if (error) {
+    console.error('Erro ao reabrir fechamento DRE no Supabase:', error);
+    throw new Error(error.message || 'Erro ao reabrir fechamento da DRE no banco de dados.');
+  }
+
   const local = getLocalItem(LS_FECHAMENTOS, {});
   if (local[mesAno]) {
     local[mesAno].status = 'aberto';
     local[mesAno].reaberto_em = new Date().toISOString();
     setLocalItem(LS_FECHAMENTOS, local);
   }
-
-  try {
-    await supabase
-      .from('dre_fechamentos')
-      .update({ status: 'aberto', updated_at: new Date().toISOString() })
-      .eq('mes_ano', mesAno);
-  } catch (e) {}
 
   return true;
 }
@@ -180,43 +216,54 @@ export async function fetchDREAJustes(mesAno) {
       .eq('mes_ano', mesAno)
       .order('created_at', { ascending: true });
 
-    if (!error && data) {
+    if (error) throw error;
+
+    if (Array.isArray(data)) {
       const local = getLocalItem(LS_AJUSTES, []);
       const outros = local.filter(a => a.mes_ano !== mesAno);
       setLocalItem(LS_AJUSTES, [...outros, ...data]);
       return data;
     }
-  } catch (e) {}
+  } catch (e) {
+    console.warn('Falha ao buscar ajustes DRE no Supabase, usando cache local:', e?.message || e);
+  }
 
   const local = getLocalItem(LS_AJUSTES, []);
   return local.filter(a => a.mes_ano === mesAno);
 }
 
 export async function saveDREAJuste(ajuste) {
+  const idValido = UUID_RE.test(String(ajuste?.id || '')) ? ajuste.id : gerarUUID();
   const item = {
-    id: ajuste.id || `ajuste_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`,
     ...ajuste,
-    created_at: ajuste.created_at || new Date().toISOString()
+    id: idValido,
+    created_at: ajuste?.created_at || new Date().toISOString()
   };
+
+  const { error } = await supabase.from('dre_ajustes').insert([item]);
+  if (error) {
+    console.error('Erro ao salvar ajuste contábil DRE no Supabase:', error);
+    throw new Error(error.message || 'Erro ao gravar ajuste contábil no banco de dados.');
+  }
 
   const local = getLocalItem(LS_AJUSTES, []);
   local.push(item);
   setLocalItem(LS_AJUSTES, local);
 
-  try {
-    await supabase.from('dre_ajustes').insert([item]);
-  } catch (e) {}
-
   return item;
 }
 
 export async function deleteDREAJuste(id) {
+  if (UUID_RE.test(String(id || ''))) {
+    const { error } = await supabase.from('dre_ajustes').delete().eq('id', id);
+    if (error) {
+      console.error('Erro ao excluir ajuste contábil DRE no Supabase:', error);
+      throw new Error(error.message || 'Erro ao excluir ajuste contábil no banco de dados.');
+    }
+  }
+
   const local = getLocalItem(LS_AJUSTES, []);
   setLocalItem(LS_AJUSTES, local.filter(a => a.id !== id));
-
-  try {
-    await supabase.from('dre_ajustes').delete().eq('id', id);
-  } catch (e) {}
 
   return true;
 }
@@ -224,8 +271,6 @@ export async function deleteDREAJuste(id) {
 // ==========================================
 // 4. METAS E ORÇAMENTO EMPRESARIAL
 // ==========================================
-
-const LS_METAS = 'kadosh_financeiro_metas';
 
 export async function fetchFinanceiroMetas(mesAno) {
   try {
@@ -235,13 +280,19 @@ export async function fetchFinanceiroMetas(mesAno) {
       .eq('mes_ano', mesAno)
       .maybeSingle();
 
-    if (!error && data) {
-      const local = getLocalItem(LS_METAS, {});
+    if (error) throw error;
+
+    const local = getLocalItem(LS_METAS, {});
+    if (data) {
       local[mesAno] = data;
-      setLocalItem(LS_METAS, local);
-      return data;
+    } else {
+      delete local[mesAno];
     }
-  } catch (e) {}
+    setLocalItem(LS_METAS, local);
+    return data || null;
+  } catch (e) {
+    console.warn('Falha ao buscar financeiro_metas no Supabase, usando cache local:', e?.message || e);
+  }
 
   const local = getLocalItem(LS_METAS, {});
   return local[mesAno] || null;
@@ -254,13 +305,15 @@ export async function saveFinanceiroMetas(mesAno, dadosMetas) {
     updated_at: new Date().toISOString()
   };
 
+  const { error } = await supabase.from('financeiro_metas').upsert([payload]);
+  if (error) {
+    console.error('Erro ao salvar metas financeiras no Supabase:', error);
+    throw new Error(error.message || 'Erro ao salvar metas financeiras no banco de dados.');
+  }
+
   const local = getLocalItem(LS_METAS, {});
   local[mesAno] = payload;
   setLocalItem(LS_METAS, local);
-
-  try {
-    await supabase.from('financeiro_metas').upsert([payload]);
-  } catch (e) {}
 
   return payload;
 }

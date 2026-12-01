@@ -1,6 +1,7 @@
 import React from 'react';
 import { Document, Page, Text, View, StyleSheet } from '@react-pdf/renderer';
 import { OFICINA } from '../../config/oficina';
+import { formatDateLocalBR } from '../../lib/dateUtils';
 
 const styles = StyleSheet.create({
   page: {
@@ -225,16 +226,10 @@ export const ComissaoPDF = ({
   formatCurrency = (val) => `R$ ${(parseFloat(val) || 0).toFixed(2)}`
 }) => {
   const isIndividual = mecanico && mecanico.id !== 'todos';
-  const dataGeracao = new Date().toLocaleDateString('pt-BR');
-  const horaGeracao = new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
+  const dataGeracao = new Date().toLocaleDateString('pt-BR', { timeZone: 'America/Sao_Paulo' });
+  const horaGeracao = new Date().toLocaleTimeString('pt-BR', { timeZone: 'America/Sao_Paulo', hour: '2-digit', minute: '2-digit' });
 
-  const formatDateStr = (d) => {
-    if (!d) return '-';
-    const clean = String(d).split('T')[0];
-    const parts = clean.split('-');
-    if (parts.length === 3) return `${parts[2]}/${parts[1]}/${parts[0]}`;
-    return clean;
-  };
+  const formatDateStr = (d) => formatDateLocalBR(d);
 
   return (
     <Document>

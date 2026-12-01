@@ -3,6 +3,8 @@
  * Kairós Centro Automotivo | Athenas Growth Marketing
  */
 
+import { hojeLocal, mesAtualLocal, extrairDataYMD } from './dateUtils.js';
+
 /**
  * Calcula dias úteis de um determinado mês (YYYY-MM)
  * @param {string} mesAno - 'YYYY-MM'
@@ -11,30 +13,28 @@
  */
 export function calcularDiasUteisMes(mesAno, considerarSabado = true, dataRef = new Date()) {
   if (!mesAno || mesAno.length < 7) {
-    const now = new Date();
-    mesAno = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+    mesAno = mesAtualLocal(dataRef);
   }
 
   const [anoStr, mesStr] = mesAno.split('-');
   const ano = parseInt(anoStr, 10);
   const mesIndex = parseInt(mesStr, 10) - 1; // 0-indexed
 
-  const ultimoDia = new Date(ano, mesIndex + 1, 0).getDate();
+  const ultimoDia = new Date(Date.UTC(ano, mesIndex + 1, 0)).getUTCDate();
   let totalDiasUteis = 0;
   let diasDecorridos = 0;
   let diasRestantes = 0;
 
-  const anoRef = dataRef.getFullYear();
-  const mesRef = dataRef.getMonth();
-  const diaRef = dataRef.getDate();
+  const [anoRef, mesRefHuman, diaRef] = hojeLocal(dataRef).split('-').map(Number);
+  const mesRef = mesRefHuman - 1;
 
   const isMesPassado = ano < anoRef || (ano === anoRef && mesIndex < mesRef);
   const isMesFuturo = ano > anoRef || (ano === anoRef && mesIndex > mesRef);
   const isMesAtual = ano === anoRef && mesIndex === mesRef;
 
   for (let dia = 1; dia <= ultimoDia; dia++) {
-    const data = new Date(ano, mesIndex, dia);
-    const diaSemana = data.getDay(); // 0 = Domingo, 6 = Sábado
+    const data = new Date(Date.UTC(ano, mesIndex, dia));
+    const diaSemana = data.getUTCDay(); // 0 = Domingo, 6 = Sábado
     const isDiaUtil = considerarSabado ? (diaSemana !== 0) : (diaSemana !== 0 && diaSemana !== 6);
 
     if (isDiaUtil) {
@@ -109,8 +109,9 @@ export function calcularAtingimentoMetas({
   // Contagem de O.S. e Ticket Médio
   const orcamentosMes = (orcamentos || []).filter(o => {
     const rawDate = o.data_conclusao || o.data_pagamento || o.created_at;
-    if (!rawDate) return false;
-    const match = rawDate.startsWith(mesAno);
+    const dataYMD = extrairDataYMD(rawDate, { convertTimestamp: true });
+    if (!dataYMD) return false;
+    const match = dataYMD.startsWith(mesAno);
     const status = (o.status || '').toLowerCase();
     const isFinalizado = status.includes('finalizado') || status.includes('conclu') || o.pago;
     return match && isFinalizado;

@@ -22,6 +22,7 @@ import {
   saveDREAJuste,
   deleteDREAJuste
 } from '../../lib/dreStorage';
+import { mesAtualLocal, deslocarMesesLocal } from '../../lib/dateUtils';
 
 const formatCurrency = (val) => {
   return (parseFloat(val) || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
@@ -34,10 +35,7 @@ const formatPercent = (val) => {
 
 export const DREManager = () => {
   // Estado de Período
-  const [selectedMonth, setSelectedMonth] = useState(() => {
-    const now = new Date();
-    return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
-  });
+  const [selectedMonth, setSelectedMonth] = useState(() => mesAtualLocal());
   const [viewMode, setViewMode] = useState('mensal'); // 'mensal' | 'anual'
 
   // Aba ativa estilo PNBOX: 'relatorios' | 'projecao_anual' | 'graficos' | 'planejamento'
@@ -142,10 +140,8 @@ export const DREManager = () => {
 
   // 3. DRE do mês anterior (para Análise Horizontal)
   const dreAnterior = useMemo(() => {
-    if (viewMode !== 'mensal') return null;
-    const [year, month] = selectedMonth.split('-').map(Number);
-    const dateAnt = new Date(year, month - 2, 1);
-    const mesAnt = `${dateAnt.getFullYear()}-${String(dateAnt.getMonth() + 1).padStart(2, '0')}`;
+    if (viewMode !== 'mensal' || !/^\d{4}-\d{2}$/.test(selectedMonth)) return null;
+    const mesAnt = deslocarMesesLocal(selectedMonth, -1);
     return calcularDRE({
       orcamentos,
       fluxoCaixa,
@@ -213,18 +209,21 @@ export const DREManager = () => {
     });
   };
 
-  // Navegação de mês
-  const handlePrevMonth = () => {
-    const [year, month] = selectedMonth.split('-').map(Number);
-    const date = new Date(year, month - 2, 1);
-    setSelectedMonth(`${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}`);
+  // Navegação de mês (ou ano no modo anual)
+  const shiftPeriodo = (delta) => {
+    if (viewMode === 'anual') {
+      const baseYear = /^\d{4}/.test(selectedMonth)
+        ? Number(selectedMonth.slice(0, 4))
+        : Number(mesAtualLocal().slice(0, 4));
+      setSelectedMonth(String(baseYear + delta));
+      return;
+    }
+    const baseMonth = /^\d{4}-\d{2}$/.test(selectedMonth) ? selectedMonth : mesAtualLocal();
+    setSelectedMonth(deslocarMesesLocal(baseMonth, delta));
   };
 
-  const handleNextMonth = () => {
-    const [year, month] = selectedMonth.split('-').map(Number);
-    const date = new Date(year, month, 1);
-    setSelectedMonth(`${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}`);
-  };
+  const handlePrevMonth = () => shiftPeriodo(-1);
+  const handleNextMonth = () => shiftPeriodo(1);
 
   // Fechar Mês Oficial
   const handleFecharMes = async () => {
@@ -248,10 +247,14 @@ export const DREManager = () => {
     if (!window.confirm(`Deseja reabrir a DRE de ${selectedMonth} para novas edições e reclassificações?`)) {
       return;
     }
-    await reabrirDREFechamento(selectedMonth);
-    setFechamento(null);
-    loadData();
-    alert('✓ Mês reaberto para edição!');
+    try {
+      await reabrirDREFechamento(selectedMonth);
+      setFechamento(null);
+      await loadData();
+      alert('✓ Mês reaberto para edição!');
+    } catch (e) {
+      alert('⚠️ Não foi possível reabrir o mês: ' + (e?.message || e));
+    }
   };
 
   // Salvar Classificação Individual
@@ -270,12 +273,18 @@ export const DREManager = () => {
       status: 'classificado'
     };
 
-    await saveDREClassificacao(updated);
-    setClassificacoes(prev => {
-      const next = prev.filter(c => c.id !== updated.id);
-      next.push(updated);
-      return next;
-    });
+    try {
+      await saveDREClassificacao(updated);
+      setClassificacoes(prev => {
+        const next = prev.filter(c => c.id !== updated.id);
+        next.push(updated);
+        return next;
+      });
+      return true;
+    } catch (e) {
+      alert('⚠️ Não foi possível salvar a classificação: ' + (e?.message || e));
+      return false;
+    }
   };
 
   // Aceitar todas as sugestões automáticas em lote
@@ -294,9 +303,13 @@ export const DREManager = () => {
       status: 'classificado'
     }));
 
-    await saveDREClassificacoesBatch(lote);
-    loadData();
-    alert('✓ Todas as pendências foram classificadas com base nas sugestões!');
+    try {
+      await saveDREClassificacoesBatch(lote);
+      await loadData();
+      alert('✓ Todas as pendências foram classificadas com base nas sugestões!');
+    } catch (e) {
+      alert('⚠️ Não foi possível aprovar as sugestões: ' + (e?.message || e));
+    }
   };
 
   // Criar Ajuste
@@ -307,33 +320,41 @@ export const DREManager = () => {
       return;
     }
 
-    await saveDREAJuste({
-      mes_ano: selectedMonth,
-      tipo: novoAjuste.tipo,
-      descricao: novoAjuste.descricao,
-      valor: parseFloat(novoAjuste.valor) || 0,
-      categoria_dre: novoAjuste.categoria_dre,
-      natureza: novoAjuste.natureza,
-      responsavel: novoAjuste.responsavel
-    });
+    try {
+      await saveDREAJuste({
+        mes_ano: selectedMonth,
+        tipo: novoAjuste.tipo,
+        descricao: novoAjuste.descricao,
+        valor: parseFloat(novoAjuste.valor) || 0,
+        categoria_dre: novoAjuste.categoria_dre,
+        natureza: novoAjuste.natureza,
+        responsavel: novoAjuste.responsavel
+      });
 
-    setNovoAjuste({
-      tipo: 'depreciacao',
-      descricao: '',
-      valor: '',
-      categoria_dre: 'DESPESA_ADMINISTRATIVA',
-      natureza: 'despesa',
-      responsavel: 'Administração'
-    });
-    setShowAdjustModal(false);
-    loadData();
+      setNovoAjuste({
+        tipo: 'depreciacao',
+        descricao: '',
+        valor: '',
+        categoria_dre: 'DESPESA_ADMINISTRATIVA',
+        natureza: 'despesa',
+        responsavel: 'Administração'
+      });
+      setShowAdjustModal(false);
+      loadData();
+    } catch (err) {
+      alert('⚠️ Não foi possível salvar o ajuste contábil: ' + (err?.message || err));
+    }
   };
 
   // Deletar Ajuste
   const handleRemoverAjuste = async (id) => {
     if (!window.confirm('Remover este ajuste contábil?')) return;
-    await deleteDREAJuste(id);
-    loadData();
+    try {
+      await deleteDREAJuste(id);
+      loadData();
+    } catch (err) {
+      alert('⚠️ Não foi possível remover o ajuste contábil: ' + (err?.message || err));
+    }
   };
 
   // Exportar PDF
@@ -415,7 +436,20 @@ export const DREManager = () => {
         </div>
 
         <div className="dre-seg" role="group" aria-label="Visão">
-          <button type="button" className={`dre-seg-btn dre-seg-txt${viewMode === 'mensal' ? ' on' : ''}`} onClick={() => setViewMode('mensal')}>Mensal</button>
+          <button
+            type="button"
+            className={`dre-seg-btn dre-seg-txt${viewMode === 'mensal' ? ' on' : ''}`}
+            onClick={() => {
+              if (!/^\d{4}-\d{2}$/.test(selectedMonth)) {
+                const atual = mesAtualLocal();
+                const ano = /^\d{4}$/.test(selectedMonth) ? selectedMonth : atual.slice(0, 4);
+                setSelectedMonth(`${ano}-${atual.slice(5, 7)}`);
+              }
+              setViewMode('mensal');
+            }}
+          >
+            Mensal
+          </button>
           <button type="button" className={`dre-seg-btn dre-seg-txt${viewMode === 'anual' ? ' on' : ''}`} onClick={() => setViewMode('anual')}>Anual</button>
         </div>
 
@@ -1578,12 +1612,14 @@ export const DREManager = () => {
                           className="adm-primary"
                           style={{ padding: '6px 14px', fontSize: '0.78rem' }}
                           onClick={async () => {
-                            await handleClassificarItem(p, catSelecionada, p.socio_nome || null);
-                            setPendenciaCats(prev => {
-                              const next = { ...prev };
-                              delete next[p.id];
-                              return next;
-                            });
+                            const ok = await handleClassificarItem(p, catSelecionada, p.socio_nome || null);
+                            if (ok) {
+                              setPendenciaCats(prev => {
+                                const next = { ...prev };
+                                delete next[p.id];
+                                return next;
+                              });
+                            }
                           }}
                         >
                           Salvar
