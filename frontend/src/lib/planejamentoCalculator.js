@@ -4,6 +4,7 @@
  */
 
 import { hojeLocal, mesAtualLocal, extrairDataYMD } from './dateUtils.js';
+import { parseAvaliacaoSite } from './avaliacaoSite.js';
 
 /**
  * Calcula dias úteis de um determinado mês (YYYY-MM)
@@ -323,4 +324,53 @@ export function calcularOrcadoVsRealizado({
       })
     };
   });
+}
+
+/**
+ * Filtra gastos fixos em aberto do mês evitando contagem dupla de registros-pai de parcelamento (`is_parent`).
+ */
+export function filtrarContasPagarMes(gastosFixos, mesAno) {
+  return (gastosFixos || []).filter(g => {
+    if (!g || g.is_parent || g.status !== 'em_aberto') return false;
+    if (!mesAno) return true;
+    const venc = extrairDataYMD(g.data_vencimento);
+    const comp = String(g.mes_competencia || '');
+    return (venc && venc.startsWith(mesAno)) || comp.startsWith(mesAno);
+  });
+}
+
+/**
+ * Retorna o saldo efetivamente pendente de um orçamento, considerando entrada parcial em `avaliacaoSite`.
+ */
+export function calcularSaldoReceberOrcamento(orcamento) {
+  if (!orcamento || orcamento.pago) return 0;
+  const parsed = parseAvaliacaoSite(orcamento.avaliacaoSite);
+  if (parsed?.saldo_pendente !== undefined && parsed?.saldo_pendente !== null && parsed.saldo_pendente !== '') {
+    const saldoParc = Number(parsed.saldo_pendente);
+    if (!Number.isNaN(saldoParc)) return Math.max(0, saldoParc);
+  }
+  const total = parseFloat(orcamento.valor_total || orcamento.total) || 0;
+  const jaPago = parseFloat(parsed?.entrada_paga ?? orcamento.valor_pago ?? orcamento.pago_parcial) || 0;
+  return Math.max(0, total - jaPago);
+}
+
+/**
+ * Lista e totaliza O.S. com saldo a receber (inclui entradas parciais em aberto).
+ */
+export function calcularContasReceber(orcamentos) {
+  const lista = (orcamentos || []).filter(o => {
+    if (!o || o.pago) return false;
+    const parsed = parseAvaliacaoSite(o.avaliacaoSite);
+    if ((parseFloat(parsed?.saldo_pendente) || 0) > 0) return true;
+    const status = (o.status || '').toLowerCase();
+    return (
+      status.includes('finalizado') ||
+      status.includes('conclu') ||
+      status.includes('aprovado') ||
+      status.includes('parcial')
+    );
+  });
+
+  const total = lista.reduce((acc, o) => acc + calcularSaldoReceberOrcamento(o), 0);
+  return { lista, total };
 }

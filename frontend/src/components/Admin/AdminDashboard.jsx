@@ -358,15 +358,23 @@ const AdminDashboard = ({ initialTab = 'atendimentos', initialSubTab = 'diario' 
   }, [isAuthenticated]);
 
   const handleUpdateValor = async (id, valor) => {
+    const raw = valor === null || valor === undefined ? '' : String(valor).trim();
+    const numericVal = parseFloat(raw);
+    if (!raw || Number.isNaN(numericVal) || numericVal < 0) return;
+
+    const currentItem = atendimentos.find(a => a.id === id);
+    if (currentItem && Number(currentItem.valor_total || 0) === numericVal) return;
+
     try {
       const { error } = await supabase
         .from('orcamentos')
-        .update({ valor_total: parseFloat(valor) })
+        .update({ valor_total: numericVal })
         .eq('id', id);
       if (error) throw error;
       fetchAtendimentos();
     } catch (err) {
       console.error('Erro ao atualizar valor:', err);
+      alert('⚠️ Não foi possível atualizar o valor do orçamento.');
     }
   };
 
@@ -998,7 +1006,13 @@ const AdminDashboard = ({ initialTab = 'atendimentos', initialSubTab = 'diario' 
                             defaultValue={item.valor_total}
                             aria-label="Valor do orçamento"
                             onBlur={(e) => {
-                              handleUpdateValor(item.id, e.target.value || 0);
+                              const raw = String(e.target.value ?? '').trim();
+                              const numericVal = parseFloat(raw);
+                              if (!raw || Number.isNaN(numericVal) || numericVal < 0) {
+                                e.target.value = item.valor_total ?? '';
+                                return;
+                              }
+                              handleUpdateValor(item.id, numericVal);
                             }}
                           />
                         </label>

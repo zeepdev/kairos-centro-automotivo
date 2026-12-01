@@ -1,5 +1,5 @@
 import './fluxo-caixa.css';
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { supabase } from '../../lib/supabase';
 import { pdf } from '@react-pdf/renderer';
@@ -14,6 +14,7 @@ import {
 } from '../../lib/dreCalculator';
 import { saveDREClassificacoesBatch } from '../../lib/dreStorage';
 import { hojeLocal, mesAtualLocal, deslocarMesesLocal, extrairDataYMD, formatDateLocalBR } from '../../lib/dateUtils';
+import { appendLaunchRow, hasOrcamentoLaunch, hasGastoLaunch, hasFechamentoNaData, isSameGastoEntry } from '../../lib/fluxoSync';
 
 // Funções utilitárias seguras para blindagem contra dados nulos/corrompidos
 const safeArray = (val) => {
@@ -413,6 +414,8 @@ const FluxoCaixa = ({ initialSubTab = 'diario' }) => {
   const [extratoBusca, setExtratoBusca] = useState('');
   const [extratoPagina, setExtratoPagina] = useState(1);
   const [incluirRascunhoHoje, setIncluirRascunhoHoje] = useState(true);
+  const draftTimerRef = useRef(null);
+  const skipNextDraftSyncRef = useRef(false);
 
   // Lista de todas as contas que já foram usadas no histórico + ativas (para filtros e extratos)
   const todasAsContasDisponiveis = useMemo(() => {
@@ -478,11 +481,13 @@ const FluxoCaixa = ({ initialSubTab = 'diario' }) => {
 
         matching.forEach(b => {
           const desc = `Orçamento #${b.id} - ${b.nome || 'Cliente Balcão'} (${b.placa || 'Sem placa'})`;
-          const exists = updated.some(e => e && e.descricao && e.descricao.includes(`Orçamento #${b.id}`));
+          const exists = hasOrcamentoLaunch(updated, b.id, { tipo: 'integral' });
 
           if (!exists) {
             const auto = sugerirClassificacao({ descricao: desc, valor: b.valor_total }, 'fluxo_caixa_entrada');
             const newEntry = {
+              orcamento_id: b.id,
+              tipo_baixa: 'integral',
               descricao: desc,
               valor: (parseFloat(b.valor_total) || 0).toString(),
               metodo: b.metodo_pagamento || 'PIX',
@@ -494,11 +499,7 @@ const FluxoCaixa = ({ initialSubTab = 'diario' }) => {
               socio_nome: auto.socio_nome || ''
             };
 
-            if (updated.length === 1 && !updated[0]?.descricao && !updated[0]?.valor) {
-              updated = [newEntry];
-            } else {
-              updated = [newEntry, ...updated];
-            }
+            updated = appendLaunchRow(updated, newEntry);
           }
         });
 
@@ -541,11 +542,7 @@ const FluxoCaixa = ({ initialSubTab = 'diario' }) => {
 
         matching.forEach(g => {
           const desc = `Gasto: ${g.descricao}${g.categoria ? ` (${g.categoria})` : ''}`;
-          const exists = updated.some(s => s && s.descricao && (
-            (s.gasto_id && g.id && s.gasto_id === g.id) ||
-            s.descricao === desc ||
-            s.descricao.includes(g.descricao)
-          ));
+          const exists = hasGastoLaunch(updated, { gastoId: g.id, descricao: desc });
 
           if (!exists) {
             const valNum = g.valor_pago_real !== undefined && g.valor_pago_real !== null
@@ -566,11 +563,7 @@ const FluxoCaixa = ({ initialSubTab = 'diario' }) => {
               socio_nome: auto.socio_nome || ''
             };
 
-            if (updated.length === 1 && !updated[0]?.descricao && !updated[0]?.valor) {
-              updated = [newEntry];
-            } else {
-              updated = [newEntry, ...updated];
-            }
+            updated = appendLaunchRow(updated, newEntry);
           }
         });
 
@@ -592,20 +585,19 @@ const FluxoCaixa = ({ initialSubTab = 'diario' }) => {
         setEntradas(current => {
           const currentList = safeArray(current);
           const desc = detail.descricao || `Orçamento #${detail.budget_id} - ${detail.nome || 'Cliente Balcão'} (${detail.placa || 'Sem placa'})`;
-          const exists = currentList.some(e => e && e.descricao && e.descricao.includes(`Orçamento #${detail.budget_id}`));
-          if (exists) return currentList;
+          const tipoEvento = detail.tipo_baixa || (String(desc).includes('ENTRADA / SINAL') ? 'parcial' : 'integral');
+          if (hasOrcamentoLaunch(currentList, detail.budget_id, { tipo: tipoEvento })) return currentList;
 
           const newEntry = {
+            orcamento_id: detail.budget_id,
+            tipo_baixa: tipoEvento,
             descricao: desc,
             valor: (detail.valor || 0).toString(),
             metodo: detail.metodo || 'PIX',
             conta: detail.conta || 'Mercado Pago KAIRÓS'
           };
 
-          if (currentList.length === 1 && !currentList[0]?.descricao && !currentList[0]?.valor) {
-            return [newEntry];
-          }
-          return [newEntry, ...currentList];
+          return appendLaunchRow(currentList, newEntry);
         });
       }
     };
@@ -619,12 +611,7 @@ const FluxoCaixa = ({ initialSubTab = 'diario' }) => {
         setSaidas(current => {
           const currentList = safeArray(current);
           const desc = detail.descricao || 'Gasto Fixo';
-          const exists = currentList.some(s => s && s.descricao && (
-            (detail.gasto_id && s.gasto_id && s.gasto_id === detail.gasto_id) ||
-            s.descricao === desc ||
-            s.descricao.includes(desc)
-          ));
-          if (exists) return currentList;
+          if (hasGastoLaunch(currentList, { gastoId: detail.gasto_id, descricao: desc })) return currentList;
 
           const newEntry = {
             descricao: desc,
@@ -634,10 +621,7 @@ const FluxoCaixa = ({ initialSubTab = 'diario' }) => {
             gasto_id: detail.gasto_id
           };
 
-          if (currentList.length === 1 && !currentList[0]?.descricao && !currentList[0]?.valor) {
-            return [newEntry];
-          }
-          return [newEntry, ...currentList];
+          return appendLaunchRow(currentList, newEntry);
         });
       }
     };
@@ -649,9 +633,7 @@ const FluxoCaixa = ({ initialSubTab = 'diario' }) => {
         const currentList = safeArray(current);
         const filtered = currentList.filter(s => {
           if (!s) return false;
-          if (detail.id && s.gasto_id === detail.id) return false;
-          if (detail.descricao && s.descricao && s.descricao.includes(detail.descricao)) return false;
-          return true;
+          return !isSameGastoEntry(s, { gastoId: detail.id, descricao: detail.descricao });
         });
         if (filtered.length === 0) {
           return [{ descricao: '', valor: '', conta: 'Caixa da Empresa' }];
@@ -807,7 +789,50 @@ const FluxoCaixa = ({ initialSubTab = 'diario' }) => {
   };
 
   // Salvar rascunho (local e online) sempre que houver modificações nos campos
+  const clearDraftStorage = async () => {
+    skipNextDraftSyncRef.current = true;
+    if (draftTimerRef.current) {
+      clearTimeout(draftTimerRef.current);
+      draftTimerRef.current = null;
+    }
+    localStorage.removeItem('kadosh_fluxo_caixa_draft');
+
+    try {
+      const { error: delErr } = await supabase
+        .from('fluxo_caixa_draft')
+        .delete()
+        .eq('id', 'current_draft');
+
+      if (delErr) {
+        const { error: upErr } = await supabase
+          .from('fluxo_caixa_draft')
+          .upsert([{
+            id: 'current_draft',
+            data_caixa: hojeLocal(),
+            fundo_caixa_anterior: 0,
+            dinheiro_empresa_anterior: 0,
+            fundo_reserva_anterior: 0,
+            entradas: [],
+            saidas: [],
+            fundo_caixa_final: 0,
+            dinheiro_empresa_final: 0,
+            fundo_reserva_final: 0,
+            observacoes: '',
+            updated_at: new Date().toISOString()
+          }]);
+        if (upErr) console.warn('Aviso ao zerar rascunho online:', upErr.message || upErr);
+      }
+    } catch (errClear) {
+      console.warn('Aviso ao limpar rascunho online:', errClear);
+    }
+  };
+
   useEffect(() => {
+    if (skipNextDraftSyncRef.current) {
+      skipNextDraftSyncRef.current = false;
+      return;
+    }
+
     const draft = {
       dataCaixa,
       fundoCaixaAnterior,
@@ -823,10 +848,14 @@ const FluxoCaixa = ({ initialSubTab = 'diario' }) => {
     };
     localStorage.setItem('kadosh_fluxo_caixa_draft', JSON.stringify(draft));
 
+    if (draftTimerRef.current) {
+      clearTimeout(draftTimerRef.current);
+    }
+
     // Salvar rascunho online no Supabase com debounce
-    const timer = setTimeout(async () => {
+    draftTimerRef.current = setTimeout(async () => {
       try {
-        await supabase
+        const { error: draftErr } = await supabase
           .from('fluxo_caixa_draft')
           .upsert([{
             id: 'current_draft',
@@ -842,12 +871,20 @@ const FluxoCaixa = ({ initialSubTab = 'diario' }) => {
             observacoes,
             updated_at: new Date().toISOString()
           }]);
+        if (draftErr) {
+          console.warn('Erro ao sincronizar rascunho online:', draftErr.message || draftErr);
+        }
       } catch (errSupabase) {
-        // Silencioso se a tabela ainda não existir no Supabase
+        console.warn('Erro ao sincronizar rascunho online:', errSupabase);
       }
     }, 800);
 
-    return () => clearTimeout(timer);
+    return () => {
+      if (draftTimerRef.current) {
+        clearTimeout(draftTimerRef.current);
+        draftTimerRef.current = null;
+      }
+    };
   }, [
     dataCaixa, fundoCaixaAnterior, dinheiroEmpresaAnterior, fundoReservaAnterior,
     entradas, saidas, fundoCaixaFinal, dinheiroEmpresaFinal, fundoReservaFinal, observacoes, comprovanteUrl
@@ -994,13 +1031,13 @@ const FluxoCaixa = ({ initialSubTab = 'diario' }) => {
   };
 
   // Iniciar Novo Dia (Zera rascunho e herda saldos finais)
-  const handleIniciarNovoDia = () => {
+  const handleIniciarNovoDia = async () => {
     if (!window.confirm('Tem certeza que deseja iniciar um novo dia de caixa? O rascunho de lançamentos atual será zerado, e os saldos finais declarados do último fechamento serão herdados como os saldos iniciais de hoje.')) {
       return;
     }
 
-    // Limpa rascunho local
-    localStorage.removeItem('kadosh_fluxo_caixa_draft');
+    // Limpa rascunho local e online cancelando debounce pendente
+    await clearDraftStorage();
 
     // Herdar valores do último fechamento se houver
     if (historico.length > 0) {
@@ -1309,11 +1346,38 @@ const FluxoCaixa = ({ initialSubTab = 'diario' }) => {
 
     setSaving(true);
 
+    const dataNorm = extrairDataYMD(dataCaixa) || dataCaixa;
+
+    // 0. Bloquear fechamento duplicado para a mesma data (local e online)
+    if (hasFechamentoNaData(historico, dataNorm)) {
+      alert(`⚠️ Já existe um fechamento salvo para o dia ${formatIsoDate(dataNorm)}.\n\nPara evitar duplicidade contábil no caixa, exclua o fechamento existente antes de salvar novamente.`);
+      setSaving(false);
+      return;
+    }
+
+    try {
+      const { data: dupRows, error: dupErr } = await supabase
+        .from('fluxo_caixa')
+        .select('id')
+        .eq('data', dataNorm)
+        .limit(1);
+
+      if (!dupErr && Array.isArray(dupRows) && dupRows.length > 0) {
+        alert(`⚠️ Já existe um fechamento salvo no sistema para o dia ${formatIsoDate(dataNorm)}.\n\nO registro será recarregado para evitar duplicidade.`);
+        await fetchHistorico();
+        setSaving(false);
+        return;
+      }
+    } catch (checkDupErr) {
+      console.warn('Não foi possível checar duplicidade online (seguindo com validação local):', checkDupErr);
+    }
+
     const entradasValidas = entradas.filter(item => item.descricao && item.valor);
     const saidasValidas = saidas.filter(item => item.descricao && item.valor);
 
     // Upload do print da conta caso novo arquivo tenha sido anexado
     let finalComprovanteUrl = comprovanteUrl || null;
+    let comprovanteUploadFalhou = false;
     if (comprovanteFile) {
       setUploadingComprovante(true);
       try {
@@ -1321,11 +1385,24 @@ const FluxoCaixa = ({ initialSubTab = 'diario' }) => {
         if (uploaded) {
           finalComprovanteUrl = uploaded;
           setComprovanteUrl(uploaded);
+        } else {
+          comprovanteUploadFalhou = true;
         }
       } catch (errUpload) {
         console.error('Falha no upload do print da conta:', errUpload);
+        comprovanteUploadFalhou = true;
       } finally {
         setUploadingComprovante(false);
+      }
+    }
+
+    if (comprovanteUploadFalhou) {
+      const continuarSemPrint = window.confirm(
+        '⚠️ Não foi possível enviar o arquivo do comprovante anexado (limite de 2MB ou falha no servidor).\n\nDeseja continuar e salvar o fechamento SEM o comprovante?'
+      );
+      if (!continuarSemPrint) {
+        setSaving(false);
+        return;
       }
     }
 
@@ -1418,11 +1495,8 @@ const FluxoCaixa = ({ initialSubTab = 'diario' }) => {
         dreIntegrada = false;
       }
 
-      // Limpar rascunho apenas se for fechamento de hoje
-      const hoje = hojeLocal();
-      if (dataCaixa === hoje) {
-        localStorage.removeItem('kadosh_fluxo_caixa_draft');
-      }
+      // Limpar rascunho local e online após fechamento salvo
+      await clearDraftStorage();
 
       // Registrar Log no Sistema
       registrarLog({
@@ -1440,10 +1514,27 @@ const FluxoCaixa = ({ initialSubTab = 'diario' }) => {
         ? 'Fechamento de caixa salvo com sucesso no sistema e integrado à DRE! Para enviar o PDF para o Google Drive, clique no botão "☁️ Enviar para o Drive".'
         : 'Fechamento de caixa salvo com sucesso no sistema, porém houve falha ao sincronizar automaticamente os itens com a DRE. Revise as classificações no módulo DRE.');
     } catch (err) {
+      if (err?.code === '23505' || String(err?.message || '').toLowerCase().includes('duplicate')) {
+        alert(`⚠️ Já existe um fechamento salvo no banco para o dia ${formatIsoDate(dataNorm)}.`);
+        await fetchHistorico();
+        return;
+      }
+
       console.warn('Erro ao salvar no banco, salvando cópia local em localStorage:', err.message);
 
       const localData = localStorage.getItem('kadosh_fluxo_caixa');
-      const parsed = localData ? JSON.parse(localData) : [];
+      let parsed;
+      try {
+        const tmp = localData ? JSON.parse(localData) : [];
+        parsed = Array.isArray(tmp) ? tmp : [];
+      } catch {
+        parsed = [];
+      }
+
+      if (hasFechamentoNaData(parsed, dataNorm)) {
+        alert(`⚠️ Já existe um fechamento salvo localmente para o dia ${formatIsoDate(dataNorm)}.`);
+        return;
+      }
 
       const newEntry = {
         id: Math.random().toString(36).substr(2, 9),
@@ -1516,10 +1607,7 @@ const FluxoCaixa = ({ initialSubTab = 'diario' }) => {
         dreLocalIntegrada = false;
       }
 
-      const hoje = hojeLocal();
-      if (dataCaixa === hoje) {
-        localStorage.removeItem('kadosh_fluxo_caixa_draft');
-      }
+      await clearDraftStorage();
       alert(dreLocalIntegrada
         ? 'Fechamento gravado localmente no navegador (localStorage) e integrado à DRE. Para enviar o PDF para o Google Drive, clique no botão "☁️ Enviar para o Drive".'
         : 'Fechamento gravado localmente no navegador (localStorage), porém a sincronização automática com a DRE falhou por falta de conexão ou erro no servidor. Quando reconectar, revise os lançamentos na aba DRE.');

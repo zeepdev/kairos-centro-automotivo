@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { supabase } from '../../lib/supabase';
 import { parseAvaliacaoSite } from '../../lib/avaliacaoSite';
 import { hojeLocal } from '../../lib/dateUtils';
+import { appendLaunchRow, hasOrcamentoLaunch } from '../../lib/fluxoSync';
 import { registrarLog } from '../../services/logService';
 
 const ConfirmPaymentModal = ({ atendimento, onClose, onPaymentConfirmed, isQuitacaoSaldo = false }) => {
@@ -50,6 +51,7 @@ const ConfirmPaymentModal = ({ atendimento, onClose, onPaymentConfirmed, isQuita
       const avaliacaoObj = parseAvaliacaoSite(atendimento?.avaliacaoSite);
       let payload = {};
       let novaEntrada = {};
+      let pendingLog = null;
 
       if (tipoBaixa === 'parcial') {
         // PAGAMENTO PARCIAL (ENTRADA / SINAL)
@@ -68,18 +70,20 @@ const ConfirmPaymentModal = ({ atendimento, onClose, onPaymentConfirmed, isQuita
         };
 
         novaEntrada = {
+          orcamento_id: atendimento.id,
+          tipo_baixa: 'parcial',
           descricao: `Orçamento #${atendimento.id} - ENTRADA / SINAL - ${atendimento.nome || 'Cliente'} (${atendimento.placa || 'Sem placa'})`,
           valor: valPagoNum.toString(),
           metodo: metodoPagamento,
           conta: contaDestino
         };
 
-        registrarLog({
+        pendingLog = {
           acao: 'PAGAMENTO_PARCIAL',
           modulo: 'Orçamentos',
           detalhes: `Orçamento #${atendimento.id}: Entrada de R$ ${valPagoNum.toFixed(2)} recebida. Saldo pendente: R$ ${saldoPendenteCalculado.toFixed(2)}.`,
           metadata: { id: atendimento.id, entrada: valPagoNum, saldoPendente: saldoPendenteCalculado }
-        });
+        };
 
       } else if (tipoBaixa === 'quitacao') {
         // QUITAÇÃO DE SALDO RESTANTE PENDENTE
@@ -99,18 +103,20 @@ const ConfirmPaymentModal = ({ atendimento, onClose, onPaymentConfirmed, isQuita
         };
 
         novaEntrada = {
+          orcamento_id: atendimento.id,
+          tipo_baixa: 'quitacao',
           descricao: `Orçamento #${atendimento.id} - QUITAÇÃO DE SALDO - ${atendimento.nome || 'Cliente'} (${atendimento.placa || 'Sem placa'})`,
           valor: valPagoNum.toString(),
           metodo: metodoPagamento,
           conta: contaDestino
         };
 
-        registrarLog({
+        pendingLog = {
           acao: 'QUITACAO_SALDO',
           modulo: 'Orçamentos',
           detalhes: `Orçamento #${atendimento.id}: Saldo restante de R$ ${valPagoNum.toFixed(2)} quitado com sucesso na entrega do veículo.`,
           metadata: { id: atendimento.id, quitacao: valPagoNum }
-        });
+        };
 
       } else {
         // PAGAMENTO INTEGRAL (100% BAIXADO)
@@ -128,6 +134,8 @@ const ConfirmPaymentModal = ({ atendimento, onClose, onPaymentConfirmed, isQuita
         };
 
         novaEntrada = {
+          orcamento_id: atendimento.id,
+          tipo_baixa: 'integral',
           descricao: `Orçamento #${atendimento.id} - ${atendimento.nome || 'Cliente'} (${atendimento.placa || 'Sem placa'})`,
           valor: valPagoNum.toString(),
           metodo: metodoPagamento,
@@ -135,30 +143,42 @@ const ConfirmPaymentModal = ({ atendimento, onClose, onPaymentConfirmed, isQuita
         };
       }
 
-      // 1. Atualizar Orçamento no Supabase
-      const { error } = await supabase
+      // 1. Atualizar Orçamento no Supabase (bloqueando dupla baixa concorrente quando não for parcial)
+      const { data: updatedRows, error } = await supabase
         .from('orcamentos')
         .update(payload)
-        .eq('id', atendimento.id);
+        .eq('id', atendimento.id)
+        .or('pago.is.false,pago.is.null')
+        .select('id');
 
       if (error) throw error;
+      if (!updatedRows || updatedRows.length === 0) {
+        throw new Error('Este orçamento já foi marcado como pago anteriormente. Atualize a página para conferir.');
+      }
 
-      // 2. Inserir Lançamento Automático no Rascunho do Fluxo de Caixa (localStorage)
+      if (pendingLog) {
+        registrarLog(pendingLog);
+      }
+
+      // 2. Inserir Lançamento Automático no Rascunho do Fluxo de Caixa (localStorage) sem deslocar índices
       try {
         const draftStr = localStorage.getItem('kadosh_fluxo_caixa_draft');
-        let draft = draftStr ? JSON.parse(draftStr) : {};
-        const entradasAtuais = draft.entradas || [{ descricao: '', valor: '', metodo: 'PIX', conta: 'Mercado Pago KAIRÓS' }];
-        
-        if (entradasAtuais.length === 1 && !entradasAtuais[0].descricao && !entradasAtuais[0].valor) {
-          draft.entradas = [novaEntrada];
+        const parsedDraft = draftStr ? JSON.parse(draftStr) : {};
+        const draft = parsedDraft && typeof parsedDraft === 'object' && !Array.isArray(parsedDraft) ? parsedDraft : {};
+        const entradasAtuais = Array.isArray(draft.entradas)
+          ? draft.entradas
+          : [{ descricao: '', valor: '', metodo: 'PIX', conta: 'Mercado Pago KAIRÓS' }];
+
+        if (!hasOrcamentoLaunch(entradasAtuais, atendimento.id, { tipo: tipoBaixa })) {
+          draft.entradas = appendLaunchRow(entradasAtuais, novaEntrada);
         } else {
-          draft.entradas = [novaEntrada, ...entradasAtuais];
+          draft.entradas = entradasAtuais;
         }
 
         localStorage.setItem('kadosh_fluxo_caixa_draft', JSON.stringify(draft));
-        
+
         try {
-          await supabase
+          const { error: draftErr } = await supabase
             .from('fluxo_caixa_draft')
             .upsert([{
               id: 'current_draft',
@@ -166,6 +186,9 @@ const ConfirmPaymentModal = ({ atendimento, onClose, onPaymentConfirmed, isQuita
               entradas: draft.entradas,
               updated_at: new Date().toISOString()
             }]);
+          if (draftErr) {
+            console.warn('Draft online retornou erro ao atualizar:', draftErr.message || draftErr);
+          }
         } catch (eOnline) {
           console.warn('Draft online não salvo:', eOnline);
         }

@@ -6,10 +6,18 @@ import {
   calcularAtingimentoMetas, 
   calcularCenariosProjecao, 
   simularFaturamentoLucro, 
-  calcularOrcadoVsRealizado 
+  calcularOrcadoVsRealizado,
+  filtrarContasPagarMes,
+  calcularContasReceber
 } from '../../lib/planejamentoCalculator';
-import { fetchFinanceiroMetas, saveFinanceiroMetas } from '../../lib/dreStorage';
-import { hojeLocal, mesAtualLocal } from '../../lib/dateUtils';
+import {
+  fetchFinanceiroMetas,
+  saveFinanceiroMetas,
+  fetchDREClassificacoes,
+  fetchDREFechamento,
+  fetchDREAJustes
+} from '../../lib/dreStorage';
+import { extrairDataYMD, hojeLocal, mesAtualLocal } from '../../lib/dateUtils';
 
 const formatCurrency = (val) => {
   return (parseFloat(val) || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
@@ -31,6 +39,8 @@ export const PlanejamentoManager = () => {
   const [gastosFixos, setGastosFixos] = useState([]);
   const [mecanicos, setMecanicos] = useState([]);
   const [classificacoes, setClassificacoes] = useState([]);
+  const [ajustes, setAjustes] = useState([]);
+  const [fechamento, setFechamento] = useState(null);
 
   // Configuração de Metas e Orçamento do Mês
   const [metasConfig, setMetasConfig] = useState({
@@ -59,14 +69,18 @@ export const PlanejamentoManager = () => {
         { data: fcData },
         { data: gfData },
         { data: mecData },
-        { data: classData },
+        classData,
+        ajData,
+        fechData,
         metasData
       ] = await Promise.all([
         supabase.from('orcamentos').select('*'),
         supabase.from('fluxo_caixa').select('*'),
         supabase.from('gastos_fixos').select('*'),
         supabase.from('mecanicos').select('*').order('nome'),
-        supabase.from('dre_classificacoes').select('*'),
+        fetchDREClassificacoes(selectedMonth),
+        fetchDREAJustes(selectedMonth),
+        fetchDREFechamento(selectedMonth),
         fetchFinanceiroMetas(selectedMonth)
       ]);
 
@@ -75,6 +89,8 @@ export const PlanejamentoManager = () => {
       setGastosFixos(gfData || []);
       setMecanicos(mecData || []);
       setClassificacoes(classData || []);
+      setAjustes(ajData || []);
+      setFechamento(fechData || null);
 
       if (metasData) {
         setMetasConfig(prev => ({
@@ -96,17 +112,20 @@ export const PlanejamentoManager = () => {
     loadData();
   }, [loadData]);
 
-  // 2. Apurar DRE do mês para alimentar metas
+  // 2. Apurar DRE do mês para alimentar metas (respeitando fechamento congelado e ajustes)
   const dreData = useMemo(() => {
+    if (fechamento && fechamento.status === 'encerrado' && fechamento.dados_dre) {
+      return fechamento.dados_dre;
+    }
     return calcularDRE({
       orcamentos,
       fluxoCaixa,
       gastosFixos,
       classificacoes,
-      ajustes: [],
+      ajustes,
       mesAno: selectedMonth
     });
-  }, [orcamentos, fluxoCaixa, gastosFixos, classificacoes, selectedMonth]);
+  }, [orcamentos, fluxoCaixa, gastosFixos, classificacoes, ajustes, fechamento, selectedMonth]);
 
   // 3. Cálculos de Atingimento
   const atingimento = useMemo(() => {
@@ -122,37 +141,23 @@ export const PlanejamentoManager = () => {
 
   // 4. Cálculos do Cockpit / Visão Geral Financeira
   const contasPagarMes = useMemo(() => {
-    return (gastosFixos || []).filter(g => {
-      const match = !selectedMonth || (g.data_vencimento && g.data_vencimento.startsWith(selectedMonth)) || (g.mes_competencia && g.mes_competencia.startsWith(selectedMonth));
-      return match && g.status === 'em_aberto';
-    });
+    return filtrarContasPagarMes(gastosFixos, selectedMonth);
   }, [gastosFixos, selectedMonth]);
 
   const totalContasPagar = useMemo(() => {
     return contasPagarMes.reduce((acc, g) => acc + (parseFloat(g.valor) || 0), 0);
   }, [contasPagarMes]);
 
-  const contasReceber = useMemo(() => {
-    return (orcamentos || []).filter(o => {
-      const status = (o.status || '').toLowerCase();
-      const isValido = status.includes('finalizado') || status.includes('conclu') || status.includes('aprovado');
-      return isValido && !o.pago;
-    });
+  const { lista: contasReceber, total: totalContasReceber } = useMemo(() => {
+    return calcularContasReceber(orcamentos);
   }, [orcamentos]);
-
-  const totalContasReceber = useMemo(() => {
-    return contasReceber.reduce((acc, o) => {
-      const total = parseFloat(o.valor_total || o.total) || 0;
-      const jaPago = parseFloat(o.valor_pago || o.pago_parcial) || 0;
-      return acc + Math.max(0, total - jaPago);
-    }, 0);
-  }, [contasReceber]);
 
   const caixaMes = useMemo(() => {
     let entradas = 0;
     let saidas = 0;
     (fluxoCaixa || []).forEach(fc => {
-      if (fc.data && fc.data.startsWith(selectedMonth)) {
+      const d = extrairDataYMD(fc.data);
+      if (d && (!selectedMonth || d.startsWith(selectedMonth))) {
         (fc.entradas || []).forEach(e => { entradas += parseFloat(e.valor) || 0; });
         (fc.saidas || []).forEach(s => { saidas += parseFloat(s.valor) || 0; });
       }
@@ -167,7 +172,10 @@ export const PlanejamentoManager = () => {
   const alertasFinanceiros = useMemo(() => {
     const list = [];
     const hoje = hojeLocal();
-    const vencidos = contasPagarMes.filter(g => g.data_vencimento && g.data_vencimento < hoje);
+    const vencidos = contasPagarMes.filter(g => {
+      const dv = extrairDataYMD(g.data_vencimento);
+      return dv && dv < hoje;
+    });
     if (vencidos.length > 0) {
       list.push({ tipo: 'erro', texto: `🚨 ${vencidos.length} conta(s) a pagar com vencimento atrasado no mês!` });
     }

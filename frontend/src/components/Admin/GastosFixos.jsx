@@ -2,6 +2,7 @@ import React, { useState, useEffect, useMemo } from 'react';
 import { createPortal } from 'react-dom';
 import { supabase } from '../../lib/supabase';
 import { hojeLocal, extrairDataYMD, formatDateLocalBR } from '../../lib/dateUtils';
+import { appendLaunchRow, hasGastoLaunch, isSameGastoEntry } from '../../lib/fluxoSync';
 import { registrarLog } from '../../services/logService';
 import './gastos.css';
 
@@ -592,32 +593,29 @@ export default function GastosFixos() {
 
       try {
         const draftStr = localStorage.getItem('kadosh_fluxo_caixa_draft');
-        let draft = draftStr ? JSON.parse(draftStr) : {};
-        const saidasAtuais = draft.saidas || [{ descricao: '', valor: '', metodo: 'PIX', conta: 'Mercado Pago KAIRÓS' }];
+        const parsedDraft = draftStr ? JSON.parse(draftStr) : {};
+        const draft = parsedDraft && typeof parsedDraft === 'object' && !Array.isArray(parsedDraft) ? parsedDraft : {};
+        const saidasAtuais = Array.isArray(draft.saidas)
+          ? draft.saidas
+          : [{ descricao: '', valor: '', metodo: 'PIX', conta: 'Mercado Pago KAIRÓS' }];
 
-        // Evita duplicar se já foi adicionado
-        const jaExiste = saidasAtuais.some(s => s && s.descricao && (
-          (s.gasto_id && payingGasto.id && s.gasto_id === payingGasto.id) ||
-          s.descricao === novaSaida.descricao
-        ));
-
-        if (!jaExiste) {
-          if (saidasAtuais.length === 1 && !saidasAtuais[0].descricao && !saidasAtuais[0].valor) {
-            draft.saidas = [novaSaida];
-          } else {
-            draft.saidas = [novaSaida, ...saidasAtuais];
-          }
+        // Evita duplicar e preserva índices existentes sem deslocamento
+        if (!hasGastoLaunch(saidasAtuais, { gastoId: payingGasto.id, descricao: novaSaida.descricao })) {
+          draft.saidas = appendLaunchRow(saidasAtuais, novaSaida);
 
           localStorage.setItem('kadosh_fluxo_caixa_draft', JSON.stringify(draft));
 
           try {
-            await supabase.from('fluxo_caixa_draft').upsert([{
+            const { error: draftErr } = await supabase.from('fluxo_caixa_draft').upsert([{
               id: 'current_draft',
               data_caixa: hojeStr,
               saidas: draft.saidas,
               updated_at: new Date().toISOString()
             }]);
-          } catch (eOnline) {}
+            if (draftErr) console.warn('Draft online de saídas retornou erro:', draftErr.message || draftErr);
+          } catch (eOnline) {
+            console.warn('Draft online de saídas não salvo:', eOnline);
+          }
         }
 
         window.dispatchEvent(new CustomEvent('kadosh_gasto_fixo_paid', { detail: novaSaida }));
@@ -664,18 +662,21 @@ export default function GastosFixos() {
         if (draftStr) {
           let draft = JSON.parse(draftStr);
           if (Array.isArray(draft.saidas)) {
-            draft.saidas = draft.saidas.filter(s => s && s.gasto_id !== gasto.id && !s.descricao?.includes(gasto.descricao));
+            draft.saidas = draft.saidas.filter(s => s && !isSameGastoEntry(s, { gastoId: gasto.id, descricao: gasto.descricao }));
             if (draft.saidas.length === 0) {
               draft.saidas = [{ descricao: '', valor: '', conta: 'Caixa da Empresa' }];
             }
             localStorage.setItem('kadosh_fluxo_caixa_draft', JSON.stringify(draft));
             try {
-              await supabase.from('fluxo_caixa_draft').upsert([{
+              const { error: draftErr } = await supabase.from('fluxo_caixa_draft').upsert([{
                 id: 'current_draft',
                 saidas: draft.saidas,
                 updated_at: new Date().toISOString()
               }]);
-            } catch (eOnline) {}
+              if (draftErr) console.warn('Draft online de saídas retornou erro:', draftErr.message || draftErr);
+            } catch (eOnline) {
+              console.warn('Draft online de saídas não atualizado:', eOnline);
+            }
           }
         }
       } catch (e) {}
