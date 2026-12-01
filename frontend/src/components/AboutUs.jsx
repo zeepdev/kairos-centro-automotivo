@@ -16,7 +16,7 @@ const AboutUs = () => {
           <div className="about-frame">
             <picture>
               <source srcSet="/images/kairos/kairos-salao-oficina.webp" type="image/webp" />
-              <img src="/images/kairos/kairos-salao-oficina.jpg" alt="Estrutura interna e Boxes do Kairós Centro Automotivo" />
+              <img src="/images/kairos/kairos-salao-oficina.jpg" alt="Estrutura interna e Boxes do Kairós Centro Automotivo" loading="lazy" decoding="async" />
             </picture>
             <span className="about-frame-glow" />
           </div>

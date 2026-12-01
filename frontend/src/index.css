@@ -1,4 +1,4 @@
-@import url('https://fonts.googleapis.com/css2?family=Anton&family=Archivo:ital,wght@0,500;0,600;0,700;0,800;0,900;1,700;1,800&family=Exo+2:ital,wght@0,500;0,600;0,700;0,800;0,900;1,600;1,700;1,800;1,900&family=Inter:wght@300;400;500;600;700;800&display=swap');
+/* As fontes (Anton, Archivo, Exo 2, Inter) são carregadas por <link> no index.html. */
 
 :root {
   /* Paleta Oficial Kairós: #0C0C0C (Preto), #AE0D05 (Vermelho), #D5D7D7 (Prata Metálico) */

@@ -23,11 +23,34 @@ const Navbar = () => {
     };
   }, []);
 
+  // Chegando em /#secao vindo de outra página: rola até a seção depois que a home monta.
+  useEffect(() => {
+    if (!isHome || !location.hash) return;
+    const id = decodeURIComponent(location.hash.slice(1));
+    const ir = () => document.getElementById(id)?.scrollIntoView();
+    // A home cresce enquanto imagens e dados do Supabase carregam; reposiciona a cada
+    // mudança de altura por até 2,5s, e para assim que o usuário rolar por conta própria.
+    const ro = new ResizeObserver(ir);
+    const parar = () => { ro.disconnect(); clearTimeout(fim); clearTimeout(t); ['wheel', 'touchstart', 'keydown'].forEach((e) => window.removeEventListener(e, parar)); };
+    const t = setTimeout(() => { ir(); ro.observe(document.body); }, 100);
+    const fim = setTimeout(parar, 2500);
+    ['wheel', 'touchstart', 'keydown'].forEach((e) => window.addEventListener(e, parar, { passive: true }));
+    return parar;
+  }, [isHome, location.hash]);
+
   const scrollTo = (id) => {
     setMobileMenuOpen(false);
     const el = document.getElementById(id);
     if (el) el.scrollIntoView({ behavior: 'smooth' });
     else window.location.href = `/#${id}`;
+  };
+
+  // Links de seção são <a href="/#id" onClick>: clique normal mantém o scroll suave, clique com
+  // modificador (nova aba etc.) segue o href como em qualquer link.
+  const handleSectionClick = (e, action) => {
+    if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+    e.preventDefault();
+    action();
   };
 
   const navLinks = [
@@ -42,14 +65,17 @@ const Navbar = () => {
     <nav className={`navbar ${scrolled ? 'scrolled' : ''} ${mobileMenuOpen ? 'mobile-open' : ''}`}>
       <div className="container nav-container">
         <Link to="/" className="nav-logo" onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}>
-          <img src="/logo_kairos_transparent.png" alt="Kairós Centro Automotivo" style={{ height: '44px', width: 'auto', objectFit: 'contain' }} />
+          <picture style={{ display: 'contents' }}>
+            <source srcSet="/logo_kairos_transparent-sm.webp" type="image/webp" style={{ display: 'none' }} />
+            <img src="/logo_kairos_transparent-sm.png" alt="Kairós Centro Automotivo" width="439" height="138" decoding="async" style={{ height: '44px', width: 'auto', objectFit: 'contain' }} />
+          </picture>
         </Link>
 
         {/* Desktop */}
         <div className="nav-links">
           <div className="nav-group">
             {navLinks.map((link) => (
-              <button key={link.id} onClick={link.action} className="nav-link-btn">{link.name}</button>
+              <a key={link.id} href={`/#${link.id}`} onClick={(e) => handleSectionClick(e, link.action)} className="nav-link-btn as-anchor">{link.name}</a>
             ))}
           </div>
 
@@ -74,7 +100,7 @@ const Navbar = () => {
       {/* Mobile menu */}
       <div className={`mobile-menu ${mobileMenuOpen ? 'active' : ''}`}>
         {navLinks.map((link) => (
-          <button key={link.id} onClick={link.action} className="mobile-link">{link.name}</button>
+          <a key={link.id} href={`/#${link.id}`} onClick={(e) => handleSectionClick(e, link.action)} className="mobile-link as-anchor">{link.name}</a>
         ))}
         <Link to="/cafe-com-graxa" className="mobile-link" onClick={() => setMobileMenuOpen(false)} style={{ color: '#d37a54' }}>☕ Café com Graxa</Link>
         <Link to="/revisoes" className="mobile-link" onClick={() => setMobileMenuOpen(false)} style={{ color: '#4ade80' }}>📦 Pacotes</Link>
@@ -84,6 +110,10 @@ const Navbar = () => {
       </div>
 
       <style>{`
+        /* Reset dos links de seção para ficarem idênticos aos <button> que eram antes
+           (fonte padrão do botão, line-height normal). */
+        .nav-link-btn.as-anchor { font-family: Arial, sans-serif; line-height: normal; }
+        .mobile-link.as-anchor { line-height: normal; }
         .nav-links { display: flex; align-items: center; gap: 20px; }
         .nav-group { display: flex; align-items: center; gap: 22px; }
         .nav-divider { width: 1px; height: 22px; background: var(--hairline); }

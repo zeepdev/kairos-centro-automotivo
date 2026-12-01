@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { supabase } from '../lib/supabase';
+import { OFICINA } from '../config/oficina';
 
 const Testimonials = () => {
   const [depoimentos, setDepoimentos] = useState([]);
@@ -66,7 +67,7 @@ const Testimonials = () => {
               <span style={{ fontSize: '0.8rem', color: '#aaa' }}>Excelente no Google Reviews</span>
             </div>
             <a 
-              href="https://www.google.com/maps/search/?api=1&query=Kairos+Centro+Automotivo+Av.+Goi%C3%A1s+6144+Goi%C3%A2nia"
+              href={OFICINA.googlePerfil}
               target="_blank"
               rel="noreferrer"
               style={{
@@ -105,7 +106,7 @@ const Testimonials = () => {
               <div className="testimonial-footer">
                 <div className="testimonial-avatar" style={{ overflow: 'hidden', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
                   {d.clientes?.foto_url ? (
-                    <img src={d.clientes.foto_url} alt={d.nome} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+                    <img src={d.clientes.foto_url} alt={d.nome} loading="lazy" decoding="async" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
                   ) : (
                     d.nome.charAt(0).toUpperCase()
                   )}

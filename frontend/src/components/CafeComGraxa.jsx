@@ -400,7 +400,7 @@ const CafeComGraxa = () => {
               overflow: 'hidden',
               marginBottom: '25px'
             }}>
-              <img src="/cafe-graxa-logo.PNG" alt="Emblema Café com Graxa" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+              <img src="/cafe-graxa-logo.webp" alt="Emblema Café com Graxa" decoding="async" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
             </div>
 
             <span className="eyebrow" style={{ color: colors.primary }}>Kairós Centro Automotivo</span>
@@ -479,9 +479,13 @@ const CafeComGraxa = () => {
             border: `1px solid ${colors.glassBorder}`
           }}>
             <img 
-              src="/images/cafe-graxa-banner.png" 
-              alt="Banner Informativo Café com Graxa" 
-              style={{ width: '100%', display: 'block' }}
+              src="/images/cafe-graxa-banner.webp"
+              alt="Banner Informativo Café com Graxa"
+              loading="lazy"
+              decoding="async"
+              width="1600"
+              height="900"
+              style={{ width: '100%', height: 'auto', display: 'block' }}
               onError={(e) => {
                 e.target.onerror = null;
                 e.target.style.display = 'none';
@@ -641,7 +645,7 @@ const CafeComGraxa = () => {
                       border: `1.5px solid ${colors.primary}`,
                       overflow: 'hidden'
                     }}>
-                      <img src="/cafe-graxa-logo.PNG" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+                      <img src="/cafe-graxa-logo.webp" loading="lazy" decoding="async" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
                     </span>
                     {ed.name}
                   </button>
@@ -676,8 +680,10 @@ const CafeComGraxa = () => {
                   onClick={() => openLightbox(index)}
                 >
                   <img 
-                    src={imgSrc} 
+                    src={imgSrc}
                     alt={`${currentEdition.name} - Imagem ${index + 1}`}
+                    loading="lazy"
+                    decoding="async"
                     onError={(e) => {
                       e.target.onerror = null;
                       e.target.style.display = 'none';

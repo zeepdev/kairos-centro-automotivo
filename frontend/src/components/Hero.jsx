@@ -46,7 +46,7 @@ const Hero = () => {
       <div className="container hero-grid">
         {/* Texto */}
         <div className="hero-text animate-fade-in">
-          <span className="eyebrow">{OFICINA.nome}</span>
+          <span className="eyebrow">{OFICINA.nomeCurto} · Oficina mecânica em Goiânia</span>
           <h1>
             Cuidado que<br />você sente.<br />
             <span className="accent">Confiança que<br />você merece.</span>
@@ -67,7 +67,7 @@ const Hero = () => {
             <span className="dot">•</span>
             <Link to={user ? '/cliente' : '/login'}>{user ? 'Minha Área' : 'Área do Cliente'}</Link>
             <span className="dot">•</span>
-            <a href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(OFICINA.endereco)}`} target="_blank" rel="noreferrer">📍 Localização</a>
+            <a href={OFICINA.mapsUrl} target="_blank" rel="noreferrer">📍 Localização</a>
           </div>
         </div>
 
@@ -76,7 +76,7 @@ const Hero = () => {
           <div className="hp-frame">
             <picture>
               <source srcSet="/images/kairos/kairos-fachada-principal.webp" type="image/webp" />
-              <img className="hp-img" src="/images/kairos/kairos-fachada-principal.jpg" alt={`Fachada da ${OFICINA.nome}`} />
+              <img className="hp-img" src="/images/kairos/kairos-fachada-principal.jpg" alt={`Fachada da ${OFICINA.nome}`} width="1440" height="1920" fetchPriority="high" decoding="async" />
             </picture>
             <span className="hp-shade" />
             <span className="hp-scan" />
