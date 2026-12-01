@@ -3,6 +3,7 @@ import { Document, Page, Text, View, StyleSheet, PDFDownloadLink, pdf, Image } f
 import { OFICINA } from '../../config/oficina';
 import { calcularPrioridade } from '../../lib/prioridade';
 import { consultarPlaca } from '../../lib/placaApi';
+import { parseAvaliacaoSite } from '../../lib/avaliacaoSite';
 
 const styles = StyleSheet.create({
   page: { padding: 30, fontSize: 10, fontFamily: 'Helvetica' },
@@ -38,7 +39,7 @@ const styles = StyleSheet.create({
   prioridadeValor: { fontSize: 14, fontWeight: 'bold' }
 });
 
-const KairosPDF = ({ clientData, items, labor, customTotal }) => {
+const KairosPDF = ({ clientData, items, labor, customTotal, avaliacaoSite }) => {
   const totalItems = items.reduce((acc, item) => acc + (item.qtd * item.unit), 0);
   const totalLabor = labor.reduce((acc, item) => acc + (item.qtd * item.unit), 0);
   const subtotalOriginal = totalItems + totalLabor;
@@ -193,15 +194,9 @@ const KairosPDF = ({ clientData, items, labor, customTotal }) => {
 
         {/* TOTAL COM DESCONTO OU ENTRADA HIGHLIGHT */}
         {(() => {
-          let entradaPaga = 0;
-          let saldoPendente = 0;
-          try {
-            if (initialData?.avaliacaoSite) {
-              const parsed = typeof initialData.avaliacaoSite === 'string' ? JSON.parse(initialData.avaliacaoSite) : initialData.avaliacaoSite;
-              if (parsed?.entrada_paga) entradaPaga = parseFloat(parsed.entrada_paga) || 0;
-              if (parsed?.saldo_pendente) saldoPendente = parseFloat(parsed.saldo_pendente) || 0;
-            }
-          } catch (e) {}
+          const parsed = parseAvaliacaoSite(avaliacaoSite);
+          const entradaPaga = parseFloat(parsed.entrada_paga) || 0;
+          const saldoPendente = parseFloat(parsed.saldo_pendente) || 0;
 
           return (
             <View style={styles.totalBox}>
@@ -251,22 +246,10 @@ const KairosPDF = ({ clientData, items, labor, customTotal }) => {
 const PDFGenerator = ({ initialData, onClose, onUpdateSuccess }) => {
   // Extrair veículo, peças e serviços salvos no avaliacaoSite ou no orçamento
   const parseInitialData = () => {
-    let veiculoObj = {};
-    let pecasArr = [];
-    let servicosArr = [];
-
-    try {
-      if (initialData?.avaliacaoSite) {
-        const parsed = typeof initialData.avaliacaoSite === 'string'
-          ? JSON.parse(initialData.avaliacaoSite)
-          : initialData.avaliacaoSite;
-        if (parsed?.veiculo) veiculoObj = parsed.veiculo;
-        if (parsed?.pecas && Array.isArray(parsed.pecas)) pecasArr = parsed.pecas;
-        if (parsed?.servicos && Array.isArray(parsed.servicos)) servicosArr = parsed.servicos;
-      }
-    } catch (e) {
-      console.warn('Erro parse avaliacaoSite no PDF Generator:', e);
-    }
+    const parsed = parseAvaliacaoSite(initialData?.avaliacaoSite);
+    const veiculoObj = parsed.veiculo && typeof parsed.veiculo === 'object' ? parsed.veiculo : {};
+    let pecasArr = Array.isArray(parsed.pecas) ? parsed.pecas : [];
+    let servicosArr = Array.isArray(parsed.servicos) ? parsed.servicos : [];
 
     // Tratar array de Peças
     if (pecasArr.length === 0 && parseFloat(initialData?.valor_pecas) > 0) {
@@ -464,7 +447,7 @@ const PDFGenerator = ({ initialData, onClose, onUpdateSuccess }) => {
     setDownloading(true);
     try {
       const finalVal = customTotalInput !== '' ? parseFloat(customTotalInput) : grandTotal;
-      const doc = <KairosPDF clientData={clientData} items={items} labor={labor} customTotal={finalVal} />;
+      const doc = <KairosPDF clientData={clientData} items={items} labor={labor} customTotal={finalVal} avaliacaoSite={initialData?.avaliacaoSite} />;
       const blob = await pdf(doc).toBlob();
       
       const url = URL.createObjectURL(blob);

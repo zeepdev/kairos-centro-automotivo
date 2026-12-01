@@ -16,6 +16,7 @@ import PlanejamentoManager from './PlanejamentoManager';
 import ErrorBoundary from '../ErrorBoundary';
 import { supabase } from '../../lib/supabase';
 import { calcularPrioridade, PRIORIDADES } from '../../lib/prioridade';
+import { parseAvaliacaoSite, parseProgresso, mergeProgressoAvaliacaoSite } from '../../lib/avaliacaoSite';
 import { registrarLog, fetchLogs } from '../../services/logService';
 import './admin-shell.css';
 
@@ -168,24 +169,6 @@ const LogsSistemaView = () => {
   );
 };
 
-const parseProgresso = (status, avaliacaoSite) => {
-  if (status === 'Finalizado') {
-    return { passo: 4, ponto: 'Serviço Concluído' };
-  }
-  
-  if (avaliacaoSite && avaliacaoSite.includes('|')) {
-    const [passoStr, ponto] = avaliacaoSite.split(' | ');
-    const passo = parseInt(passoStr, 10);
-    return { passo: isNaN(passo) ? 0 : passo, ponto: ponto || '' };
-  }
-  
-  if (status === 'Agendado') {
-    return { passo: 0, ponto: 'Agendamento Confirmado' };
-  }
-  
-  return { passo: 0, ponto: 'Orçamento Recebido' };
-};
-
 const AdminDashboard = ({ initialTab = 'atendimentos', initialSubTab = 'diario' }) => {
   const [searchParams] = useSearchParams();
   const urlTab = searchParams.get('tab');
@@ -221,6 +204,7 @@ const AdminDashboard = ({ initialTab = 'atendimentos', initialSubTab = 'diario' 
   const admMenuRef = useRef(null);
   const admTabsRef = useRef(null);
   const admTabsScrolledFor = useRef(null);
+  const progressQueueRef = useRef({});
   useEffect(() => {
     // roda a cada render até o header existir; rola a linha de abas só quando a aba ativa muda
     const nav = admTabsRef.current;
@@ -466,20 +450,65 @@ const AdminDashboard = ({ initialTab = 'atendimentos', initialSubTab = 'diario' 
     }
   };
 
-  const handleProgressChange = async (id, passo, ponto) => {
-    try {
-      const packedValue = `${passo} | ${ponto}`;
-      const { error } = await supabase
-        .from('orcamentos')
-        .update({ avaliacaoSite: packedValue })
-        .eq('id', id);
-
-      if (error) throw error;
-      fetchAtendimentos();
-    } catch (error) {
-      console.error('Erro ao atualizar progresso', error);
-      alert('Erro ao atualizar progresso.');
+  const handleProgressChange = (id, patch) => {
+    const itemSnapshot = atendimentos.find(a => a.id === id);
+    const prevSnapshot = parseProgresso(itemSnapshot?.status, itemSnapshot?.avaliacaoSite);
+    if (
+      !progressQueueRef.current[id] &&
+      (patch.passo === undefined || (Number(patch.passo) || 0) === prevSnapshot.passo) &&
+      (patch.ponto === undefined || (patch.ponto ?? '') === (prevSnapshot.ponto || ''))
+    ) {
+      return Promise.resolve();
     }
+
+    const prevTask = progressQueueRef.current[id] || Promise.resolve();
+    const runTask = prevTask.catch(() => {}).then(async () => {
+      try {
+        const { data: freshRow, error: fetchErr } = await supabase
+          .from('orcamentos')
+          .select('status, avaliacaoSite')
+          .eq('id', id)
+          .maybeSingle();
+
+        if (fetchErr) {
+          console.warn('Erro ao ler avaliacaoSite antes de salvar progresso:', fetchErr);
+        }
+
+        const baseRaw = freshRow && 'avaliacaoSite' in freshRow ? freshRow.avaliacaoSite : itemSnapshot?.avaliacaoSite;
+        const baseStatus = freshRow?.status ?? itemSnapshot?.status;
+        const currProg = parseProgresso(baseStatus, baseRaw);
+
+        const nextPasso = patch.passo !== undefined ? (Number(patch.passo) || 0) : currProg.passo;
+        const nextPonto = patch.ponto !== undefined ? (patch.ponto ?? '') : (currProg.ponto || '');
+
+        if (currProg.passo === nextPasso && (currProg.ponto || '') === nextPonto) {
+          return;
+        }
+
+        const packedValue = mergeProgressoAvaliacaoSite(baseRaw, nextPasso, nextPonto);
+        const { error } = await supabase
+          .from('orcamentos')
+          .update({ avaliacaoSite: packedValue })
+          .eq('id', id);
+
+        if (error) throw error;
+
+        setAtendimentos(prev => prev.map(a => (a.id === id ? { ...a, avaliacaoSite: packedValue } : a)));
+        fetchAtendimentos();
+      } catch (error) {
+        console.error('Erro ao atualizar progresso', error);
+        alert('Erro ao atualizar progresso.');
+      }
+    });
+
+    const queuedTask = runTask.finally(() => {
+      if (progressQueueRef.current[id] === queuedTask) {
+        delete progressQueueRef.current[id];
+      }
+    });
+    progressQueueRef.current[id] = queuedTask;
+
+    return queuedTask;
   };
 
   const handleDeleteAtendimento = async (id) => {
@@ -976,15 +1005,9 @@ const AdminDashboard = ({ initialTab = 'atendimentos', initialSubTab = 'diario' 
                       </td>
                       <td>
                         {(() => {
-                          let entradaPaga = 0;
-                          let saldoPendente = 0;
-                          try {
-                            if (item.avaliacaoSite) {
-                              const parsed = typeof item.avaliacaoSite === 'string' ? JSON.parse(item.avaliacaoSite) : item.avaliacaoSite;
-                              if (parsed?.entrada_paga) entradaPaga = parseFloat(parsed.entrada_paga) || 0;
-                              if (parsed?.saldo_pendente) saldoPendente = parseFloat(parsed.saldo_pendente) || 0;
-                            }
-                          } catch (e) {}
+                          const parsed = parseAvaliacaoSite(item.avaliacaoSite);
+                          const entradaPaga = parseFloat(parsed.entrada_paga) || 0;
+                          const saldoPendente = parseFloat(parsed.saldo_pendente) || 0;
 
                           if (item.pago) {
                             return (
@@ -1040,7 +1063,7 @@ const AdminDashboard = ({ initialTab = 'atendimentos', initialSubTab = 'diario' 
                                 <select
                                   className="adm-select adm-select-sm"
                                   value={passo}
-                                  onChange={(e) => handleProgressChange(item.id, parseInt(e.target.value, 10), ponto)}
+                                  onChange={(e) => handleProgressChange(item.id, { passo: parseInt(e.target.value, 10) })}
                                 >
                                   <option value="0">0 - Recebido</option>
                                   <option value="1">1 - Diagnóstico</option>
@@ -1049,10 +1072,11 @@ const AdminDashboard = ({ initialTab = 'atendimentos', initialSubTab = 'diario' 
                                 </select>
 
                                 <input
+                                  key={`${item.id}-${passo}-${ponto}`}
                                   type="text"
                                   className="adm-input adm-input-sm"
                                   defaultValue={ponto}
-                                  onBlur={(e) => handleProgressChange(item.id, passo, e.target.value)}
+                                  onBlur={(e) => handleProgressChange(item.id, { ponto: e.target.value })}
                                   placeholder="Nome da etapa..."
                                 />
                               </div>

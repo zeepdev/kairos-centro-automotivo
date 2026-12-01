@@ -1,21 +1,11 @@
-import React, { useState } from 'react';
+import { useState } from 'react';
 import { supabase } from '../../lib/supabase';
+import { parseAvaliacaoSite } from '../../lib/avaliacaoSite';
 import { registrarLog } from '../../services/logService';
 
 const ConfirmPaymentModal = ({ atendimento, onClose, onPaymentConfirmed, isQuitacaoSaldo = false }) => {
   // Verificar se já existe entrada paga gravada no avaliacaoSite ou no atendimento
-  let entradaPrevia = 0;
-  let avaliacaoObj = {};
-  try {
-    if (atendimento?.avaliacaoSite) {
-      avaliacaoObj = typeof atendimento.avaliacaoSite === 'string'
-        ? JSON.parse(atendimento.avaliacaoSite)
-        : atendimento.avaliacaoSite;
-      if (avaliacaoObj.entrada_paga) {
-        entradaPrevia = parseFloat(avaliacaoObj.entrada_paga) || 0;
-      }
-    }
-  } catch (e) {}
+  const entradaPrevia = parseFloat(parseAvaliacaoSite(atendimento?.avaliacaoSite).entrada_paga) || 0;
 
   const subtotalOriginal = (parseFloat(atendimento.valor_total) || 0) || ((parseFloat(atendimento.valor_pecas) || 0) + (parseFloat(atendimento.valor_mao_obra) || 0));
   const saldoRestantePrevio = subtotalOriginal > entradaPrevia ? subtotalOriginal - entradaPrevia : 0;
@@ -56,6 +46,7 @@ const ConfirmPaymentModal = ({ atendimento, onClose, onPaymentConfirmed, isQuita
     const hoje = new Date().toISOString().split('T')[0];
 
     try {
+      const avaliacaoObj = parseAvaliacaoSite(atendimento?.avaliacaoSite);
       let payload = {};
       let novaEntrada = {};
 
@@ -132,7 +123,7 @@ const ConfirmPaymentModal = ({ atendimento, onClose, onPaymentConfirmed, isQuita
           metodo_pagamento: metodoPagamento,
           conta_destino: contaDestino,
           valor_total: valPagoNum,
-          avaliacaoSite: typeof atendimento.avaliacaoSite === 'object' ? JSON.stringify(avaliacaoObj) : (JSON.stringify(avaliacaoObj))
+          avaliacaoSite: JSON.stringify(avaliacaoObj)
         };
 
         novaEntrada = {

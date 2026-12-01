@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { supabase } from '../../lib/supabase';
+import { parseAvaliacaoSite } from '../../lib/avaliacaoSite';
 import EditBudgetModal from './EditBudgetModal';
 import { pdf } from '@react-pdf/renderer';
 import { ComissaoPDF } from './ComissaoPDF';
@@ -79,29 +80,27 @@ const MecanicosManager = () => {
       return item.mecanicos_atribuidos;
     }
     if (item.avaliacaoSite) {
-      try {
-        const parsed = typeof item.avaliacaoSite === 'string' ? JSON.parse(item.avaliacaoSite) : item.avaliacaoSite;
-        if (parsed?.mecanicos_atribuidos && Array.isArray(parsed.mecanicos_atribuidos) && parsed.mecanicos_atribuidos.length > 0) {
-          return parsed.mecanicos_atribuidos;
-        }
-        if (parsed?.servicos && Array.isArray(parsed.servicos) && parsed.servicos.length > 0) {
-          const map = {};
-          parsed.servicos.forEach(s => {
-            if (s.mecanico_id) {
-              const mId = s.mecanico_id;
-              const mNome = s.mecanico_nome || 'Mecânico';
-              const vCom = parseFloat(s.valor_comissao) || 0;
-              if (!map[mId]) {
-                map[mId] = { mecanico_id: mId, mecanico_nome: mNome, comissao_tipo: s.comissao_tipo || 'porcentagem', comissao_taxa: s.comissao_taxa || 0, valor_comissao: vCom };
-              } else {
-                map[mId].valor_comissao += vCom;
-              }
+      const parsed = parseAvaliacaoSite(item.avaliacaoSite);
+      if (parsed.mecanicos_atribuidos && Array.isArray(parsed.mecanicos_atribuidos) && parsed.mecanicos_atribuidos.length > 0) {
+        return parsed.mecanicos_atribuidos;
+      }
+      if (parsed.servicos && Array.isArray(parsed.servicos) && parsed.servicos.length > 0) {
+        const map = {};
+        parsed.servicos.forEach(s => {
+          if (s.mecanico_id) {
+            const mId = s.mecanico_id;
+            const mNome = s.mecanico_nome || 'Mecânico';
+            const vCom = parseFloat(s.valor_comissao) || 0;
+            if (!map[mId]) {
+              map[mId] = { mecanico_id: mId, mecanico_nome: mNome, comissao_tipo: s.comissao_tipo || 'porcentagem', comissao_taxa: s.comissao_taxa || 0, valor_comissao: vCom };
+            } else {
+              map[mId].valor_comissao += vCom;
             }
-          });
-          const list = Object.values(map);
-          if (list.length > 0) return list;
-        }
-      } catch (e) {}
+          }
+        });
+        const list = Object.values(map);
+        if (list.length > 0) return list;
+      }
     }
     if (item.mecanico_id || item.mecanico_nome) {
       return [{ mecanico_id: item.mecanico_id, mecanico_nome: item.mecanico_nome, comissao_tipo: item.comissao_tipo || 'porcentagem', comissao_taxa: item.comissao_taxa || 0, valor_comissao: item.valor_comissao || 0 }];

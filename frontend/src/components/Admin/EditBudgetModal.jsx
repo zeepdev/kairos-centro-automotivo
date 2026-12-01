@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { supabase } from '../../lib/supabase';
+import { parseAvaliacaoSite } from '../../lib/avaliacaoSite';
 import { registrarLog } from '../../services/logService';
 import { parseNumberBr, formatMoeda } from './DirectBudgetModal';
 
@@ -19,26 +20,18 @@ export default function EditBudgetModal({ atendimento, onClose, onSaveSuccess })
 
   // Serviços e Mão de Obra Item por Item (com Mecânico e Comissão individual por serviço)
   const [servicosItens, setServicosItens] = useState(() => {
-    try {
-      if (atendimento?.avaliacaoSite) {
-        const parsed = typeof atendimento.avaliacaoSite === 'string' 
-          ? JSON.parse(atendimento.avaliacaoSite) 
-          : atendimento.avaliacaoSite;
-        if (parsed?.servicos && Array.isArray(parsed.servicos) && parsed.servicos.length > 0) {
-          return parsed.servicos.map(s => ({
-            qtd: s.qtd || 1,
-            descricao: s.descricao || s.desc || '',
-            unit: s.unit !== undefined ? s.unit.toString() : '0',
-            mecanico_id: s.mecanico_id || atendimento?.mecanico_id || '',
-            mecanico_nome: s.mecanico_nome || atendimento?.mecanico_nome || '',
-            comissao_tipo: s.comissao_tipo || 'porcentagem',
-            comissao_taxa: s.comissao_taxa !== undefined ? s.comissao_taxa.toString() : '30',
-            valor_comissao: s.valor_comissao !== undefined ? s.valor_comissao.toString() : '0'
-          }));
-        }
-      }
-    } catch (err) {
-      console.warn('Erro ao parsear servicos de avaliacaoSite:', err);
+    const parsed = parseAvaliacaoSite(atendimento?.avaliacaoSite);
+    if (parsed.servicos && Array.isArray(parsed.servicos) && parsed.servicos.length > 0) {
+      return parsed.servicos.map(s => ({
+        qtd: s.qtd || 1,
+        descricao: s.descricao || s.desc || '',
+        unit: s.unit !== undefined ? s.unit.toString() : '0',
+        mecanico_id: s.mecanico_id || atendimento?.mecanico_id || '',
+        mecanico_nome: s.mecanico_nome || atendimento?.mecanico_nome || '',
+        comissao_tipo: s.comissao_tipo || 'porcentagem',
+        comissao_taxa: s.comissao_taxa !== undefined ? s.comissao_taxa.toString() : '30',
+        valor_comissao: s.valor_comissao !== undefined ? s.valor_comissao.toString() : '0'
+      }));
     }
 
     // Tentar separar por quebra de linha ou vírgulas se houver múltiplos serviços no texto
@@ -240,16 +233,7 @@ export default function EditBudgetModal({ atendimento, onClose, onSaveSuccess })
       const mecanicosNomesJoined = mecanicosAtribuidosList.map(m => m.mecanico_nome).filter(Boolean).join(' / ');
 
       // Atualizar estrutura da avaliacaoSite mantendo veículos e peças se existirem
-      let avaliacaoSiteObj = {};
-      try {
-        if (atendimento?.avaliacaoSite) {
-          avaliacaoSiteObj = typeof atendimento.avaliacaoSite === 'string'
-            ? JSON.parse(atendimento.avaliacaoSite)
-            : atendimento.avaliacaoSite;
-        }
-      } catch (e) {
-        console.warn('Erro parse json avaliacaoSite:', e);
-      }
+      const avaliacaoSiteObj = parseAvaliacaoSite(atendimento?.avaliacaoSite);
 
       avaliacaoSiteObj.servicos = servicosItens.map(s => ({
         qtd: parseFloat(s.qtd) || 1,
