@@ -1,37 +1,47 @@
-import React from 'react'
+import React, { lazy, Suspense } from 'react'
 import { Routes, Route, Navigate, useLocation } from 'react-router-dom'
 import Hero from './components/Hero'
 import AboutUs from './components/AboutUs'
 import Services from './components/Services'
 import Gallery from './components/Gallery'
 import BudgetForm from './components/BudgetForm'
-import AdminDashboard from './components/Admin/AdminDashboard'
-import Login from './components/Auth/Login'
-import Cadastro from './components/Auth/Cadastro'
-import ForgotPassword from './components/Auth/ForgotPassword'
-import ResetPassword from './components/Auth/ResetPassword'
-import CompleteRegistration from './components/Auth/CompleteRegistration'
-import ClientDashboard from './components/ClientDashboard'
-import TvDashboard from './components/TvDashboard'
 import AvisosCarousel from './components/AvisosCarousel'
-import CafeComGraxa from './components/CafeComGraxa'
-import Revisoes from './components/Revisoes'
-import RevisaoDetalhes from './components/RevisaoDetalhes'
 import Stats from './components/Stats'
 import { OrcamentoBand, WhatsAppBand } from './components/CtaBands'
 
 import Navbar from './components/Navbar'
 import Testimonials from './components/Testimonials'
 import Footer from './components/Footer'
+import RouteMeta from './components/RouteMeta'
+
+// Tudo que não é a home carrega sob demanda (o @react-pdf/renderer, usado só no Admin, sai do bundle público).
+const AdminDashboard = lazy(() => import('./components/Admin/AdminDashboard'))
+const Login = lazy(() => import('./components/Auth/Login'))
+const Cadastro = lazy(() => import('./components/Auth/Cadastro'))
+const ForgotPassword = lazy(() => import('./components/Auth/ForgotPassword'))
+const ResetPassword = lazy(() => import('./components/Auth/ResetPassword'))
+const CompleteRegistration = lazy(() => import('./components/Auth/CompleteRegistration'))
+const ClientDashboard = lazy(() => import('./components/ClientDashboard'))
+const TvDashboard = lazy(() => import('./components/TvDashboard'))
+const CafeComGraxa = lazy(() => import('./components/CafeComGraxa'))
+const Revisoes = lazy(() => import('./components/Revisoes'))
+const RevisaoDetalhes = lazy(() => import('./components/RevisaoDetalhes'))
 
 const ADMIN_PATHS = ['/admin', '/fluxo-de-caixa', '/fluxo_caixa', '/caixa', '/extrato', '/lancamentos']
+
+// O projeto não tem componente de loading compartilhado: fallback mínimo com o fundo escuro do site.
+const RouteFallback = () => (
+  <div style={{ minHeight: '100vh', background: 'var(--bg-primary, #0c0c0c)' }} aria-busy="true" />
+)
 
 function App() {
   const { pathname } = useLocation()
   const isAdmin = ADMIN_PATHS.includes(pathname.replace(/\/+$/, '') || '/')
   return (
     <>
+      <RouteMeta />
       {!isAdmin && <Navbar />}
+      <Suspense fallback={<RouteFallback />}>
       <Routes>
         <Route path="/" element={
           <>
@@ -66,6 +76,7 @@ function App() {
       <Route path="/revisoes/:id" element={<RevisaoDetalhes />} />
       <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>
+      </Suspense>
     </>
   )
 }

@@ -1,0 +1,18 @@
+User-agent: *
+Allow: /
+Disallow: /admin
+Disallow: /fluxo-de-caixa
+Disallow: /fluxo_caixa
+Disallow: /caixa
+Disallow: /extrato
+Disallow: /lancamentos
+Disallow: /tv
+Disallow: /cliente
+Disallow: /login
+Disallow: /cadastro
+Disallow: /esqueci-senha
+Disallow: /reset-password
+Disallow: /completar-cadastro
+Disallow: /api/
+
+Sitemap: https://www.kairoscentroautomotivo.com/sitemap.xml

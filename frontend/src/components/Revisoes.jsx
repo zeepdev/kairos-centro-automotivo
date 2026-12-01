@@ -194,7 +194,7 @@ const Revisoes = () => {
               }}
             >
               <div style={styles.cardImageContainer}>
-                <img src={revisao.capa} alt={revisao.nome} style={styles.cardImage} />
+                <img src={revisao.capa} alt={revisao.nome} loading="lazy" decoding="async" style={styles.cardImage} />
               </div>
               <div style={styles.cardBody}>
                 <div>

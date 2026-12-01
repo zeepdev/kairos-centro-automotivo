@@ -1,0 +1,16 @@
+{
+  "id": "/",
+  "name": "Kairós Centro Automotivo",
+  "short_name": "Kairós",
+  "description": "Oficina mecânica em Goiânia: troca de óleo, suspensão, alinhamento e balanceamento, freios e revisão.",
+  "lang": "pt-BR",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "theme_color": "#0C0C0C",
+  "background_color": "#0C0C0C",
+  "icons": [
+    { "src": "/favicon.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "/apple-touch-icon.png", "sizes": "180x180", "type": "image/png", "purpose": "any" }
+  ]
+}

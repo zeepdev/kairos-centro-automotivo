@@ -1,15 +1,76 @@
 <!doctype html>
-<html lang="en">
+<html lang="pt-BR">
   <head>
     <meta charset="UTF-8" />
     <link rel="icon" type="image/png" sizes="512x512" href="/favicon.png" />
     <link rel="icon" type="image/x-icon" href="/favicon.ico" />
     <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
+    <link rel="manifest" href="/site.webmanifest" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="theme-color" content="#0C0C0C" />
-    <title>Kairós Centro Automotivo | Oficina Mecânica de Precisão</title>
-    <!-- Elfsight Instagram Feed -->
-    <script src="https://elfsightcdn.com/platform.js" async></script>
+
+    <!-- SEO. Estes valores são os da home; por rota vêm de src/config/seo.js (RouteMeta.jsx no client, scripts/seo-pages.mjs no build). -->
+    <title>Kairós Centro Automotivo | Oficina Mecânica em Goiânia</title>
+    <meta name="description" content="Oficina mecânica em Goiânia (Setor Urias Magalhães): troca de óleo, suspensão, alinhamento e balanceamento, freios e revisão. Orçamento pelo WhatsApp." />
+    <link rel="canonical" href="https://www.kairoscentroautomotivo.com/" />
+
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="Kairós Centro Automotivo" />
+    <meta property="og:locale" content="pt_BR" />
+    <meta property="og:title" content="Kairós Centro Automotivo | Oficina Mecânica em Goiânia" />
+    <meta property="og:description" content="Oficina mecânica em Goiânia (Setor Urias Magalhães): troca de óleo, suspensão, alinhamento e balanceamento, freios e revisão. Orçamento pelo WhatsApp." />
+    <meta property="og:url" content="https://www.kairoscentroautomotivo.com/" />
+    <meta property="og:image" content="https://www.kairoscentroautomotivo.com/images/kairos/og-kairos.jpg" />
+    <meta property="og:image:type" content="image/jpeg" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content="Fachada da Kairós Centro Automotivo em Goiânia" />
+    <meta name="twitter:card" content="summary_large_image" />
+
+    <!-- Fontes (mesmas famílias, pesos e display=swap que estavam no @import do index.css) -->
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Anton&amp;family=Archivo:ital,wght@0,500;0,600;0,700;0,800;0,900;1,700;1,800&amp;family=Exo+2:ital,wght@0,500;0,600;0,700;0,800;0,900;1,600;1,700;1,800;1,900&amp;family=Inter:wght@300;400;500;600;700;800&amp;display=swap" />
+
+    <!-- Imagem LCP da home (o build remove este preload das páginas estáticas das outras rotas) -->
+    <link rel="preload" as="image" type="image/webp" href="/images/kairos/kairos-fachada-principal.webp" fetchpriority="high" />
+
+    <!-- Dados estruturados: dados do NAP conforme src/config/oficina.js -->
+    <script type="application/ld+json">
+    {
+      "@context": "https://schema.org",
+      "@type": "AutoRepair",
+      "@id": "https://www.kairoscentroautomotivo.com/#oficina",
+      "name": "Kairós Centro Automotivo",
+      "url": "https://www.kairoscentroautomotivo.com/",
+      "logo": "https://www.kairoscentroautomotivo.com/favicon.png",
+      "image": "https://www.kairoscentroautomotivo.com/images/kairos/og-kairos.jpg",
+      "telephone": "+556281529741",
+      "address": {
+        "@type": "PostalAddress",
+        "streetAddress": "Av. Goiás, Qd 43 - Lt 18 Nº 6144 - St. Urias Magalhães",
+        "addressLocality": "Goiânia",
+        "addressRegion": "GO",
+        "postalCode": "74565-250",
+        "addressCountry": "BR"
+      },
+      "sameAs": ["https://www.instagram.com/kairos.aumotivo/", "https://www.google.com/search?kgmid=/g/11zzm16ybr"],
+      "hasMap": "https://www.google.com/maps/search/?api=1&query=Kair%C3%B3s%20Centro%20Automotivo%2C%20Av.%20Goi%C3%A1s%206144%2C%20Goi%C3%A2nia%20-%20GO",
+      "areaServed": { "@type": "City", "name": "Goiânia" }
+    }
+    </script>
+    <script type="application/ld+json">
+    {
+      "@context": "https://schema.org",
+      "@type": "WebSite",
+      "@id": "https://www.kairoscentroautomotivo.com/#website",
+      "url": "https://www.kairoscentroautomotivo.com/",
+      "name": "Kairós Centro Automotivo",
+      "inLanguage": "pt-BR",
+      "publisher": { "@id": "https://www.kairoscentroautomotivo.com/#oficina" }
+    }
+    </script>
+
     <!-- Google reCAPTCHA v3 -->
     <script src="https://www.google.com/recaptcha/api.js?render=6LdzpAYuAAAAAOJXlaATAdVHUaB-piMwp0tvRpP3" async defer></script>
   </head>
