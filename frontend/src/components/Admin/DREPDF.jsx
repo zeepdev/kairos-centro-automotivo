@@ -458,7 +458,6 @@ export const DREPDF = ({ dreData, emitidoPor = 'Gestão Kairós' }) => {
         {/* Rodapé Obrigatório */}
         <View style={styles.footer}>
           <Text>© {new Date().getFullYear()} {OFICINA.nome} — Demonstrativo Contábil Oficial</Text>
-          <Text>Developed by: Athena Growth Marketing</Text>
         </View>
       </Page>
     </Document>
