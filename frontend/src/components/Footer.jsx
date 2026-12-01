@@ -78,7 +78,7 @@ const Footer = ({ theme = 'dark' }) => {
 
       <div className="footer-bottom container">
         <span>© {new Date().getFullYear()} {OFICINA.nome}. Todos os direitos reservados.</span>
-        <span>Developed by: <a href="https://athenagrowthmarketing.com" target="_blank" rel="noopener" style={{ color: 'var(--accent-color)', fontWeight: '600' }}>Athena Growth Marketing</a></span>
+        <span>Developed by: <a href="https://clickakystudio.com/" target="_blank" rel="noopener noreferrer" style={{ color: 'var(--accent-color)', fontWeight: '600' }}>Click Aky</a></span>
       </div>
 
       <style>{`
