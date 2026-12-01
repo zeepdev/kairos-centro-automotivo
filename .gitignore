@@ -6,4 +6,6 @@ frontend/dist/
 .env
 .tmp/
 .DS_Store
+scratch/build-check/
+scratch/dev.log
 

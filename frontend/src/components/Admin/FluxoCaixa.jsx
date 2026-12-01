@@ -1,4 +1,6 @@
+import './fluxo-caixa.css';
 import React, { useState, useEffect, useMemo } from 'react';
+import { createPortal } from 'react-dom';
 import { supabase } from '../../lib/supabase';
 import { pdf } from '@react-pdf/renderer';
 import { FluxoCaixaPDF } from './FluxoCaixaPDF';
@@ -69,7 +71,7 @@ const AnnualBarChart = ({ monthsData = [], selectedYear, maxMonthValue = 1, form
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '20px', flexWrap: 'wrap', gap: '10px' }}>
         <div>
           <h4 style={{ margin: 0, color: '#fff', fontSize: '1.05rem', display: 'flex', alignItems: 'center', gap: '8px' }}>
-            📈 Gráfico Anual de Desempenho ({selectedYear})
+            Gráfico Anual de Desempenho ({selectedYear})
           </h4>
           <span style={{ fontSize: '0.78rem', color: '#888' }}>
             Comparativo mês a mês. Passe o mouse para detalhes ou clique em um mês para abrir os dias.
@@ -232,7 +234,7 @@ const DailyBarChart = ({ fechamentos = [], selectedYear, monthIndex, formatCurre
     <div style={{ background: '#0a0a0e', border: '1px solid #2a2a35', borderRadius: '10px', padding: '16px', marginBottom: '20px' }}>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '15px' }}>
         <h6 style={{ margin: 0, color: '#3b82f6', fontSize: '0.88rem', textTransform: 'uppercase', letterSpacing: '0.5px' }}>
-          📊 Desempenho Diário (Dias 1 a {daysInMonth})
+          Desempenho Diário (Dias 1 a {daysInMonth})
         </h6>
         <span style={{ fontSize: '0.75rem', color: '#777' }}>Passe o mouse sobre os dias para inspecionar</span>
       </div>
@@ -1873,61 +1875,38 @@ const FluxoCaixa = ({ initialSubTab = 'diario' }) => {
   };
 
   return (
-    <div style={{ color: '#fff' }}>
+    <div className="fx" style={{ color: '#fff' }}>
       
       {/* Sub-Abas Nav */}
-      <div style={{ display: 'flex', gap: '15px', borderBottom: '1px solid #333', paddingBottom: '12px', marginBottom: '25px', flexWrap: 'wrap' }}>
-        <button 
-          onClick={() => setSubTab('diario')}
-          style={{ 
-            background: 'transparent', border: 'none', color: subTab === 'diario' ? '#10b981' : '#888',
-            fontSize: '1.1rem', fontWeight: 'bold', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '8px'
-          }}
-        >
-          📝 Fechamento Diário
-        </button>
-        <button 
-          onClick={() => setSubTab('consolidado')}
-          style={{ 
-            background: 'transparent', border: 'none', color: subTab === 'consolidado' ? '#10b981' : '#888',
-            fontSize: '1.1rem', fontWeight: 'bold', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '8px'
-          }}
-        >
-          📊 Consolidado Mensal / Anual
-        </button>
-        <button 
-          onClick={() => { setSubTab('extrato'); setExtratoPagina(1); }}
-          style={{ 
-            background: 'transparent', border: 'none', color: subTab === 'extrato' ? '#10b981' : '#888',
-            fontSize: '1.1rem', fontWeight: 'bold', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '8px'
-          }}
-        >
-          🔍 Consultar Lançamentos (Extrato Geral)
-        </button>
+      <div className="fx-seg" role="tablist">
+        <button type="button" className={`fx-seg-b${subTab === 'diario' ? ' on' : ''}`} onClick={() => setSubTab('diario')}>Fechamento Diário</button>
+        <button type="button" className={`fx-seg-b${subTab === 'consolidado' ? ' on' : ''}`} onClick={() => setSubTab('consolidado')}>Consolidado Mensal / Anual</button>
+        <button type="button" className={`fx-seg-b${subTab === 'extrato' ? ' on' : ''}`} onClick={() => { setSubTab('extrato'); setExtratoPagina(1); }}>Consultar Lançamentos (Extrato Geral)</button>
       </div>
 
       {subTab === 'diario' && (
-        <div style={{ display: 'grid', gridTemplateColumns: '1.24fr 0.76fr', gap: '30px', alignItems: 'start' }}>
+        <div className="fx-grid">
           
           {/* Formulário Principal */}
-          <div className="panel" style={{ padding: '24px', background: '#16161a', borderRadius: '12px', border: '1px solid rgba(255,255,255,0.05)' }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '20px' }}>
-              <h3 style={{ borderLeft: '4px solid #10b981', paddingLeft: '10px', color: '#fff', fontSize: '1.25rem', margin: 0 }}>
+          <div className="fx-main">
+            <div className="fx-head">
+              <h3 className="fx-h" data-k="Caixa">
                 Lançamentos do Fechamento
               </h3>
               <button 
                 type="button" 
                 onClick={handleIniciarNovoDia}
-                style={{ background: 'transparent', border: '1px dashed #f59e0b', color: '#f59e0b', padding: '6px 12px', borderRadius: '6px', fontSize: '0.85rem', fontWeight: 'bold', cursor: 'pointer' }}
+                className="fx-danger"
               >
-                ☀️ Iniciar Novo Dia (Zerar)
+                Iniciar Novo Dia (Zerar)
               </button>
             </div>
 
             <form onSubmit={handleSave}>
               
               {/* Linha Metadados */}
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '15px', marginBottom: '20px' }}>
+              <div className="fx-sec fx-cols2">
+                <h4 className="fx-h fx-full" data-k="Fechamento">Data e saldo inicial</h4>
                 <div className="form-group">
                   <label style={{ color: '#aaa', fontSize: '0.8rem' }}>Data do Fechamento</label>
                   <input 
@@ -1946,10 +1925,10 @@ const FluxoCaixa = ({ initialSubTab = 'diario' }) => {
               </div>
 
               {/* Detalhamento Saldo Anterior */}
-              <div style={{ padding: '15px', background: '#1c1c22', borderRadius: '8px', marginBottom: '25px', border: '1px solid #333' }}>
+              <div className="fx-sec">
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '10px', flexWrap: 'wrap', gap: '8px' }}>
-                  <h5 style={{ margin: 0, color: '#ccc', fontSize: '0.9rem', textTransform: 'uppercase', letterSpacing: '0.5px' }}>
-                    💵 Saldos Anteriores (Início do Dia)
+                  <h5 className="fx-h" data-k="Início do dia">
+                    Saldos Anteriores (Início do Dia)
                   </h5>
                   <button 
                     type="button"
@@ -1957,10 +1936,10 @@ const FluxoCaixa = ({ initialSubTab = 'diario' }) => {
                     style={{ background: 'rgba(59,130,246,0.15)', border: '1px solid #3b82f6', color: '#3b82f6', padding: '4px 10px', borderRadius: '4px', fontSize: '0.75rem', cursor: 'pointer', fontWeight: 'bold' }}
                     title="Herda automaticamente os saldos do último dia fechado"
                   >
-                    🔄 Puxar do Último Fechamento
+                    Puxar do Último Fechamento
                   </button>
                 </div>
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: '15px' }}>
+                <div className="fx-cols3">
                   <div className="form-group">
                     <label style={{ color: '#999', fontSize: '0.75rem' }}>Fundo de Caixa (Romanos)</label>
                     <input 
@@ -1988,12 +1967,12 @@ const FluxoCaixa = ({ initialSubTab = 'diario' }) => {
                 </div>
               </div>
 
-              <hr style={{ borderColor: 'rgba(255,255,255,0.05)', margin: '20px 0' }} />
+              <hr className="fx-hr" />
 
               {/* Entradas */}
-              <div style={{ marginBottom: '25px' }}>
+              <div className="fx-sec">
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px', flexWrap: 'wrap', gap: '8px' }}>
-                  <h4 style={{ color: '#10b981', fontSize: '1.05rem', margin: 0, fontWeight: 'bold' }}>🟢 Entradas de Caixa</h4>
+                 <h4 className="fx-h" data-k="Lançamentos">Entradas de Caixa</h4>
                   <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
                     <button 
                       type="button" 
@@ -2013,7 +1992,7 @@ const FluxoCaixa = ({ initialSubTab = 'diario' }) => {
                       }}
                       title="Adicionar novos bancos ou remover contas"
                     >
-                      🏦 Gerenciar Bancos
+                      Gerenciar Bancos
                     </button>
                     <button 
                       type="button" onClick={handleAddEntrada} 
@@ -2039,7 +2018,7 @@ const FluxoCaixa = ({ initialSubTab = 'diario' }) => {
                         marginBottom: '10px' 
                       }}
                     >
-                      <div style={{ display: 'grid', gridTemplateColumns: '1.4fr 0.8fr 1fr 1.2fr 40px', gap: '8px', alignItems: 'center' }}>
+                      <div className="fx-row">
                         <input 
                           type="text" placeholder="Ex: Serviço Placa ABC / Revisão" value={item.descricao || ''} 
                           onChange={(e) => handleEntradaChange(index, 'descricao', e.target.value)}
@@ -2078,36 +2057,26 @@ const FluxoCaixa = ({ initialSubTab = 'diario' }) => {
                           {item.conta && !contasAtivas.includes(item.conta) && (
                             <option key={item.conta} value={item.conta}>{item.conta} (Inativo / Histórico)</option>
                           )}
-                          <option value="__gerenciar__" style={{ color: '#60a5fa', fontWeight: 'bold' }}>⚙️ + Adicionar / Gerenciar Bancos...</option>
+                         <option value="__gerenciar__" style={{ color: '#60a5fa', fontWeight: 'bold' }}>+ Adicionar / Gerenciar Bancos...</option>
                         </select>
                         <button 
                           type="button" onClick={() => handleRemoveEntrada(index)} disabled={entradas.length === 1}
                           style={{ background: 'transparent', border: 'none', color: '#f87171', fontSize: '1.2rem', cursor: 'pointer' }}
                           title="Remover entrada"
                         >
-                          🗑️
+                          Remover
                         </button>
                       </div>
 
                       {/* Barra de Classificação Contábil DRE */}
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginTop: '8px', paddingTop: '8px', borderTop: '1px dashed #22222a', flexWrap: 'wrap', fontSize: '0.78rem' }}>
-                        <span style={{ color: grupoInfo.cor, fontWeight: 'bold', display: 'flex', alignItems: 'center', gap: '4px' }}>
-                          🏷️ DRE:
-                        </span>
+                      <div className="fx-dre">
+                        <span className="fx-dre-l1"><i className="fx-dot" style={{ background: grupoInfo.cor }} />DRE</span>
                         <select
                           value={item.categoria_dre || 'RECEITA_BRUTA_MO'}
                           onChange={(e) => handleEntradaChange(index, 'categoria_dre', e.target.value)}
-                          style={{
-                            background: '#0a0a0c',
-                            color: grupoInfo.cor,
-                            border: `1px solid ${grupoInfo.cor}55`,
-                            borderRadius: '6px',
-                            padding: '4px 8px',
-                            fontSize: '0.78rem',
-                            fontWeight: '600'
-                          }}
+                          className="fx-dre-s1"
                         >
-                          <optgroup label="── 🟢 Receitas Operacionais ──">
+                         <optgroup label="──  Receitas Operacionais ──">
                             <option value="RECEITA_BRUTA_MO">Receita de Mão de Obra (Serviços em Geral)</option>
                             <option value="RECEITA_MECANICA_GERAL">Mecânica Geral & Motor</option>
                             <option value="RECEITA_REVISAO_PREVENTIVA">Revisão Preventiva / Check-up</option>
@@ -2116,29 +2085,22 @@ const FluxoCaixa = ({ initialSubTab = 'diario' }) => {
                             <option value="RECEITA_DIAGNOSTICO_ELETRICA">Diagnóstico & Elétrica / Injeção</option>
                             <option value="RECEITA_BRUTA_PECAS">Venda de Peças Faturadas</option>
                           </optgroup>
-                          <optgroup label="── 🟣 Movimentações Patrimoniais (Fora da DRE) ──">
+                         <optgroup label="──  Movimentações Patrimoniais (Fora da DRE) ──">
                             <option value="ADIANTAMENTO_CLIENTE">Sinal / Adiantamento de Cliente</option>
                             <option value="APORTE_EMPRESTIMO_SOCIO">Aporte de Sócio / Empréstimo</option>
                             <option value="TRANSFERENCIA_CONTAS">Transferência entre Contas</option>
                           </optgroup>
-                          <optgroup label="── ⚪ Outros ──">
+                         <optgroup label="──  Outros ──">
                             <option value="RECEITA_FINANCEIRA">Rendimento Financeiro</option>
                             <option value="PENDENTE">Pendente de Classificação</option>
                           </optgroup>
                         </select>
 
-                        <span style={{ color: '#888', marginLeft: '6px' }}>🛠️ Atividade:</span>
+                       <span className="fx-dre-l2">Atividade</span>
                         <select
                           value={item.atividade_operacional || 'Mecânica Geral'}
                           onChange={(e) => handleEntradaChange(index, 'atividade_operacional', e.target.value)}
-                          style={{
-                            background: '#0a0a0c',
-                            color: '#ccc',
-                            border: '1px solid #333',
-                            borderRadius: '6px',
-                            padding: '4px 8px',
-                            fontSize: '0.78rem'
-                          }}
+                          className="fx-dre-s2"
                         >
                           {ATIVIDADES_OPERACIONAIS.map(atv => (
                             <option key={atv} value={atv}>{atv}</option>
@@ -2146,8 +2108,8 @@ const FluxoCaixa = ({ initialSubTab = 'diario' }) => {
                         </select>
 
                         {item.socio_nome && (
-                          <span style={{ background: 'rgba(168,85,247,0.15)', color: '#c084fc', border: '1px solid #a855f755', padding: '2px 8px', borderRadius: '4px', fontSize: '0.72rem' }}>
-                            👤 Sócio: {item.socio_nome}
+                          <span className="adm-pill fx-socio">
+                            Sócio: {item.socio_nome}
                           </span>
                         )}
                       </div>
@@ -2159,12 +2121,12 @@ const FluxoCaixa = ({ initialSubTab = 'diario' }) => {
                 </div>
               </div>
 
-              <hr style={{ borderColor: 'rgba(255,255,255,0.05)', margin: '20px 0' }} />
+              <hr className="fx-hr" />
 
               {/* Saídas */}
-              <div style={{ marginBottom: '25px' }}>
+              <div className="fx-sec">
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px', flexWrap: 'wrap', gap: '8px' }}>
-                  <h4 style={{ color: '#ef4444', fontSize: '1.05rem', margin: 0, fontWeight: 'bold' }}>🔴 Saídas de Caixa</h4>
+                 <h4 className="fx-h" data-k="Lançamentos">Saídas de Caixa</h4>
                   <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
                     <button 
                       type="button" 
@@ -2184,7 +2146,7 @@ const FluxoCaixa = ({ initialSubTab = 'diario' }) => {
                       }}
                       title="Adicionar novos bancos ou remover contas"
                     >
-                      🏦 Gerenciar Bancos
+                      Gerenciar Bancos
                     </button>
                     <button 
                       type="button" onClick={handleAddSaida} 
@@ -2210,7 +2172,7 @@ const FluxoCaixa = ({ initialSubTab = 'diario' }) => {
                         marginBottom: '10px' 
                       }}
                     >
-                      <div style={{ display: 'grid', gridTemplateColumns: '1.4fr 0.9fr 1.3fr 40px', gap: '8px', alignItems: 'center' }}>
+                      <div className="fx-row fx-row4">
                         <input 
                           type="text" placeholder="Ex: Peça pastilha Gol / Aluguel / Pró-labore" value={item.descricao || ''} 
                           onChange={(e) => handleSaidaChange(index, 'descricao', e.target.value)}
@@ -2238,43 +2200,33 @@ const FluxoCaixa = ({ initialSubTab = 'diario' }) => {
                           {item.conta && !contasAtivas.includes(item.conta) && (
                             <option key={item.conta} value={item.conta}>{item.conta} (Inativo / Histórico)</option>
                           )}
-                          <option value="__gerenciar__" style={{ color: '#60a5fa', fontWeight: 'bold' }}>⚙️ + Adicionar / Gerenciar Bancos...</option>
+                         <option value="__gerenciar__" style={{ color: '#60a5fa', fontWeight: 'bold' }}>+ Adicionar / Gerenciar Bancos...</option>
                         </select>
                         <button 
                           type="button" onClick={() => handleRemoveSaida(index)} disabled={saidas.length === 1}
                           style={{ background: 'transparent', border: 'none', color: '#f87171', fontSize: '1.2rem', cursor: 'pointer' }}
                           title="Remover saída"
                         >
-                          🗑️
+                          Remover
                         </button>
                       </div>
 
                       {/* Barra de Classificação Contábil DRE */}
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginTop: '8px', paddingTop: '8px', borderTop: '1px dashed #22222a', flexWrap: 'wrap', fontSize: '0.78rem' }}>
-                        <span style={{ color: grupoInfo.cor, fontWeight: 'bold', display: 'flex', alignItems: 'center', gap: '4px' }}>
-                          🏷️ DRE:
-                        </span>
+                      <div className="fx-dre">
+                        <span className="fx-dre-l1"><i className="fx-dot" style={{ background: grupoInfo.cor }} />DRE</span>
                         <select
                           value={item.categoria_dre || 'PENDENTE'}
                           onChange={(e) => handleSaidaChange(index, 'categoria_dre', e.target.value)}
-                          style={{
-                            background: '#0a0a0c',
-                            color: grupoInfo.cor,
-                            border: `1px solid ${grupoInfo.cor}55`,
-                            borderRadius: '6px',
-                            padding: '4px 8px',
-                            fontSize: '0.78rem',
-                            fontWeight: '600'
-                          }}
+                          className="fx-dre-s1"
                         >
-                          <optgroup label="── 🟡 Custos Diretos (CSP / CMV) ──">
+                         <optgroup label="──  Custos Diretos (CSP / CMV) ──">
                             <option value="CUSTO_DIRETO_PECAS">Peças Aplicadas em Serviços (CMV)</option>
                             <option value="CUSTO_PESSOAL_OPERACIONAL">Salário / Mão de Obra de Mecânicos</option>
                             <option value="CUSTO_DIRETO_COMISSOES">Comissões de Mecânicos</option>
                             <option value="CUSTO_DIRETO_TERCEIROS">Terceirizados (Torno, Alinhamento, Guincho)</option>
                             <option value="CUSTO_INSUMOS_OFICINA">Insumos (Óleo, Desengraxante, Estopa)</option>
                           </optgroup>
-                          <optgroup label="── 🔵 Despesas Operacionais e Fixas ──">
+                         <optgroup label="──  Despesas Operacionais e Fixas ──">
                             <option value="DESPESA_OCUPACAO">Ocupação (Aluguel, Energia, Água, IPTU)</option>
                             <option value="DESPESA_ADMINISTRATIVA">Administrativo (Sistemas, Contador, Internet)</option>
                             <option value="DESPESA_COMERCIAL">Marketing & Anúncios (Tráfego, Fachada)</option>
@@ -2282,35 +2234,28 @@ const FluxoCaixa = ({ initialSubTab = 'diario' }) => {
                             <option value="PRO_LABORE_SOCIOS">Pró-Labore Sócios (Rafael, Thaís, Ákysa)</option>
                             <option value="MANUTENCAO_FERRAMENTAL">Ferramentas & Infraestrutura</option>
                           </optgroup>
-                          <optgroup label="── 🟠 Deduções & Tributos ──">
+                         <optgroup label="──  Deduções & Tributos ──">
                             <option value="DEDUCOES_TRIBUTOS">Tributos e Impostos Oficiais (Simples/ISS)</option>
                             <option value="CANCELAMENTOS_DEVOLUCOES">Cancelamentos e Reembolsos</option>
                           </optgroup>
-                          <optgroup label="── ⚪ Resultado Financeiro ──">
+                         <optgroup label="──  Resultado Financeiro ──">
                             <option value="DESPESA_FINANCEIRA">Taxas de Cartão, Tarifas & Juros</option>
                           </optgroup>
-                          <optgroup label="── 🟣 Movimentações Patrimoniais (FORA DA DRE) ──">
+                         <optgroup label="──  Movimentações Patrimoniais (FORA DA DRE) ──">
                             <option value="DISTRIBUICAO_LUCROS">Distribuição de Lucros aos Sócios</option>
                             <option value="APORTE_EMPRESTIMO_SOCIO">Aporte / Empréstimo de Sócios</option>
                             <option value="TRANSFERENCIA_CONTAS">Transferência entre Contas / Troco</option>
                           </optgroup>
-                          <optgroup label="── ⚠️ Outros ──">
+                         <optgroup label="──  Outros ──">
                             <option value="PENDENTE">Pendente de Classificação Contábil</option>
                           </optgroup>
                         </select>
 
-                        <span style={{ color: '#888', marginLeft: '6px' }}>🏢 Centro de Custo:</span>
+                       <span className="fx-dre-l2">Centro de Custo</span>
                         <select
                           value={item.centro_custo || 'Operacional Oficina'}
                           onChange={(e) => handleSaidaChange(index, 'centro_custo', e.target.value)}
-                          style={{
-                            background: '#0a0a0c',
-                            color: '#ccc',
-                            border: '1px solid #333',
-                            borderRadius: '6px',
-                            padding: '4px 8px',
-                            fontSize: '0.78rem'
-                          }}
+                          className="fx-dre-s2"
                         >
                           {CENTROS_DE_CUSTO.map(cc => (
                             <option key={cc} value={cc}>{cc}</option>
@@ -2318,8 +2263,8 @@ const FluxoCaixa = ({ initialSubTab = 'diario' }) => {
                         </select>
 
                         {item.socio_nome && (
-                          <span style={{ background: 'rgba(168,85,247,0.15)', color: '#c084fc', border: '1px solid #a855f755', padding: '2px 8px', borderRadius: '4px', fontSize: '0.72rem' }}>
-                            👤 Sócio: {item.socio_nome}
+                          <span className="adm-pill fx-socio">
+                            Sócio: {item.socio_nome}
                           </span>
                         )}
                       </div>
@@ -2331,21 +2276,21 @@ const FluxoCaixa = ({ initialSubTab = 'diario' }) => {
                 </div>
               </div>
 
-              <hr style={{ borderColor: 'rgba(255,255,255,0.05)', margin: '20px 0' }} />
+              <hr className="fx-hr" />
 
               {/* Fechamento Final Físico */}
-              <div style={{ marginBottom: '25px' }}>
+              <div className="fx-sec">
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px' }}>
-                  <h4 style={{ color: '#f59e0b', fontSize: '1.05rem', margin: 0, fontWeight: 'bold' }}>🔑 Fechamento Real Declarado (Fim do Dia)</h4>
+                 <h4 className="fx-h" data-k="Conferência">Fechamento Real Declarado (Fim do Dia)</h4>
                   <button 
                     type="button" onClick={handleAutoFillFinals}
                     style={{ background: 'rgba(59,130,246,0.15)', border: '1px solid #3b82f6', color: '#3b82f6', padding: '4px 10px', borderRadius: '4px', fontSize: '0.8rem', cursor: 'pointer' }}
                   >
-                    🎯 Preencher valores esperados
+                    Preencher valores esperados
                   </button>
                 </div>
                 
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: '15px' }}>
+                <div className="fx-cols3">
                   <div className="form-group">
                     <label style={{ color: '#aaa', fontSize: '0.78rem' }}>Fundo de Caixa (Romanos)</label>
                     <input 
@@ -2386,11 +2331,11 @@ const FluxoCaixa = ({ initialSubTab = 'diario' }) => {
               }}>
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px', flexWrap: 'wrap', gap: '8px' }}>
                   <label style={{ color: '#fff', fontSize: '0.9rem', fontWeight: 600, display: 'flex', alignItems: 'center', gap: '8px', margin: 0 }}>
-                    📸 Print da Conta Bancária (Extrato / Saldo do Dia)
+                    Print da Conta Bancária (Extrato / Saldo do Dia)
                   </label>
                   {(comprovantePreview || comprovanteUrl) && (
                     <span style={{ fontSize: '0.75rem', color: '#10b981', fontWeight: 600, display: 'flex', alignItems: 'center', gap: '4px' }}>
-                      ✓ Print Anexado
+                      Print Anexado
                     </span>
                   )}
                 </div>
@@ -2441,7 +2386,7 @@ const FluxoCaixa = ({ initialSubTab = 'diario' }) => {
                         textAlign: 'center',
                         padding: '2px 0'
                       }}>
-                        🔍 Zoom
+                        Zoom
                       </div>
                     </div>
 
@@ -2467,7 +2412,7 @@ const FluxoCaixa = ({ initialSubTab = 'diario' }) => {
                             cursor: 'pointer'
                           }}
                         >
-                          🔍 Ver Ampliado
+                          Ver Ampliado
                         </button>
                         <label style={{
                           padding: '6px 12px',
@@ -2481,7 +2426,7 @@ const FluxoCaixa = ({ initialSubTab = 'diario' }) => {
                           display: 'inline-flex',
                           alignItems: 'center'
                         }}>
-                          🔄 Trocar Print
+                          Trocar Print
                           <input 
                             type="file" 
                             accept="image/*" 
@@ -2503,7 +2448,7 @@ const FluxoCaixa = ({ initialSubTab = 'diario' }) => {
                             cursor: 'pointer'
                           }}
                         >
-                          🗑️ Remover
+                          Remover
                         </button>
                       </div>
                     </div>
@@ -2530,8 +2475,7 @@ const FluxoCaixa = ({ initialSubTab = 'diario' }) => {
                       onChange={handleComprovanteChange} 
                       style={{ display: 'none' }} 
                     />
-                    <div style={{ fontSize: '2rem', marginBottom: '8px' }}>📸</div>
-                    <div style={{ color: '#fff', fontSize: '0.88rem', fontWeight: 600, marginBottom: '4px' }}>
+                                       <div style={{ color: '#fff', fontSize: '0.88rem', fontWeight: 600, marginBottom: '4px' }}>
                       Clique para escolher o print do extrato / saldo
                     </div>
                     <div style={{ color: '#888', fontSize: '0.75rem', marginBottom: '8px' }}>
@@ -2546,20 +2490,20 @@ const FluxoCaixa = ({ initialSubTab = 'diario' }) => {
                       color: '#60a5fa',
                       fontSize: '0.72rem'
                     }}>
-                      💡 Você também pode tirar print e colar com <strong>Ctrl + V</strong>
+                      Você também pode tirar print e colar com <strong>Ctrl + V</strong>
                     </div>
                   </div>
                 )}
 
                 {uploadingComprovante && (
                   <div style={{ marginTop: '8px', color: '#60a5fa', fontSize: '0.78rem', display: 'flex', alignItems: 'center', gap: '6px' }}>
-                    <span>⏳</span> Enviando print da conta para o armazenamento seguro...
+                   Enviando print da conta para o armazenamento seguro...
                   </div>
                 )}
               </div>
 
               {/* Observações */}
-              <div className="form-group" style={{ marginBottom: '25px' }}>
+              <div className="form-group fx-sec">
                 <label style={{ color: '#aaa', fontSize: '0.85rem' }}>Observações / Anotações do Dia</label>
                 <textarea 
                   rows="3" placeholder="Notas sobre a movimentação..." value={observacoes}
@@ -2569,9 +2513,9 @@ const FluxoCaixa = ({ initialSubTab = 'diario' }) => {
               </div>
 
               {/* Botões de Ação */}
-              <div style={{ display: 'flex', gap: '12px', flexWrap: 'wrap' }}>
+              <div className="fx-actions">
                 <button type="submit" className="btn" style={{ flex: 1.2, background: '#10b981', minWidth: '160px', fontWeight: 'bold' }} disabled={saving}>
-                  {saving ? 'Gravando...' : '💾 Salvar Fechamento'}
+                 {saving ? 'Gravando...' : 'Salvar Fechamento'}
                 </button>
                 <button 
                   type="button" 
@@ -2594,7 +2538,7 @@ const FluxoCaixa = ({ initialSubTab = 'diario' }) => {
                   })} 
                   className="btn" style={{ background: '#3b82f6', fontWeight: 'bold' }}
                 >
-                  📄 Baixar PDF Local
+                  Baixar PDF Local
                 </button>
                 <button 
                   type="button" 
@@ -2618,57 +2562,51 @@ const FluxoCaixa = ({ initialSubTab = 'diario' }) => {
                   className="btn" style={{ background: '#f59e0b', color: '#000', fontWeight: 'bold' }}
                   disabled={driveUploadStatus === 'loading'}
                 >
-                  {driveUploadStatus === 'loading' ? '⏳ Enviando...' : '☁️ Enviar para o Drive'}
+                 {driveUploadStatus === 'loading' ? 'Enviando...' : 'Enviar para o Drive'}
                 </button>
               </div>
 
-              {driveUploadStatus === 'loading' && <p style={{ color: '#3b82f6', marginTop: '10px', fontSize: '0.85rem', fontWeight: 'bold' }}>⏳ Enviando PDF para a pasta FLUXO DE CAIXA no Drive...</p>}
-              {driveUploadStatus === 'success' && <p style={{ color: '#10b981', marginTop: '10px', fontSize: '0.85rem', fontWeight: 'bold' }}>✅ PDF enviado ao Drive com sucesso!</p>}
-              {driveUploadStatus === 'error' && <p style={{ color: '#ef4444', marginTop: '10px', fontSize: '0.85rem', fontWeight: 'bold' }}>⚠️ Falha ao subir PDF no Drive (salvo apenas no banco/local).</p>}
+             {driveUploadStatus === 'loading' && <p style={{ color: '#3b82f6', marginTop: '10px', fontSize: '0.85rem', fontWeight: 'bold' }}>Enviando PDF para a pasta FLUXO DE CAIXA no Drive...</p>}
+             {driveUploadStatus === 'success' && <p style={{ color: '#10b981', marginTop: '10px', fontSize: '0.85rem', fontWeight: 'bold' }}>PDF enviado ao Drive com sucesso!</p>}
+             {driveUploadStatus === 'error' && <p style={{ color: '#ef4444', marginTop: '10px', fontSize: '0.85rem', fontWeight: 'bold' }}>Falha ao subir PDF no Drive (salvo apenas no banco/local).</p>}
 
             </form>
           </div>
 
           {/* Lado Direito: KPIs e Histórico */}
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '25px' }}>
+          <div className="fx-side">
             
             {/* KPI Box */}
-            <div className="panel" style={{ padding: '20px', background: '#16161a', borderRadius: '12px', border: '1px solid rgba(255,255,255,0.05)' }}>
-              <h4 style={{ margin: '0 0 15px 0', color: '#fff', fontSize: '1rem' }}>Resumo de Caixa Provisório</h4>
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
-                <div style={{ display: 'flex', justifyContent: 'space-between', padding: '6px 10px', background: '#10b98115', borderLeft: '3px solid #10b981', borderRadius: '4px' }}>
-                  <span style={{ color: '#aaa', fontSize: '0.8rem' }}>Total Entradas</span>
-                  <span style={{ color: '#10b981', fontWeight: 'bold' }}>+{formatCurrency(totalEntradas)}</span>
-                </div>
-                <div style={{ display: 'flex', justifyContent: 'space-between', padding: '6px 10px', background: '#ef444415', borderLeft: '3px solid #ef4444', borderRadius: '4px' }}>
-                  <span style={{ color: '#aaa', fontSize: '0.8rem' }}>Total Saídas</span>
-                  <span style={{ color: '#ef4444', fontWeight: 'bold' }}>-{formatCurrency(totalSaidas)}</span>
-                </div>
-                <div style={{ display: 'flex', justifyContent: 'space-between', padding: '6px 10px', background: '#3b82f615', borderLeft: '3px solid #3b82f6', borderRadius: '4px' }}>
-                  <span style={{ color: '#aaa', fontSize: '0.8rem' }}>Saldo Esperado (Sistema)</span>
-                  <span style={{ color: '#3b82f6', fontWeight: 'bold' }}>{formatCurrency(saldoFinalCalculado)}</span>
-                </div>
-                <div style={{ display: 'flex', justifyContent: 'space-between', padding: '6px 10px', background: '#f59e0b15', borderLeft: '3px solid #f59e0b', borderRadius: '4px' }}>
-                  <span style={{ color: '#aaa', fontSize: '0.8rem' }}>Saldo Real Declarado</span>
-                  <span style={{ color: '#f59e0b', fontWeight: 'bold' }}>{formatCurrency(saldoFisicoReal)}</span>
-                </div>
-                <div style={{ 
-                  display: 'flex', justifyContent: 'space-between', padding: '8px 10px', 
-                  background: Math.abs(diferencaConciliacao) < 0.01 ? '#10b98125' : '#ef444425', 
-                  borderLeft: `3px solid ${Math.abs(diferencaConciliacao) < 0.01 ? '#10b981' : '#ef4444'}`, 
-                  borderRadius: '4px', marginTop: '5px'
-                }}>
-                  <span style={{ fontWeight: 'bold', fontSize: '0.85rem' }}>Diferença</span>
-                  <span style={{ fontWeight: 'bold', fontSize: '0.85rem', color: Math.abs(diferencaConciliacao) < 0.01 ? '#10b981' : '#ef4444' }}>
-                    {formatCurrency(diferencaConciliacao)}
-                  </span>
-                </div>
+            <div className="adm-card fx-kpi">
+              <h4 className="fx-h" data-k="Conferência">Resumo de Caixa Provisório</h4>
+              <div className="fx-kpi-row">
+                <span>Entradas</span>
+                <strong className="ok">+{formatCurrency(totalEntradas)}</strong>
+              </div>
+              <div className="fx-kpi-row">
+                <span>Saídas</span>
+                <strong className="out">-{formatCurrency(totalSaidas)}</strong>
+              </div>
+              <div className="fx-kpi-row">
+                <span>Saldo esperado (sistema)</span>
+                <strong>{formatCurrency(saldoFinalCalculado)}</strong>
+              </div>
+              <div className="fx-kpi-row">
+                <span>Saldo declarado</span>
+                <strong>{formatCurrency(saldoFisicoReal)}</strong>
+              </div>
+              <div className="fx-kpi-row">
+                <span>Diferença</span>
+                <strong className="fx-diff">
+                  {formatCurrency(diferencaConciliacao)}
+                  <em className={`adm-pill ${Math.abs(diferencaConciliacao) < 0.01 ? 'fx-pill-ok' : 'fx-pill-warn'}`}>{Math.abs(diferencaConciliacao) < 0.01 ? 'Conferido' : 'Divergente'}</em>
+                </strong>
               </div>
             </div>
 
             {/* Histórico Recente */}
-            <div className="panel" style={{ padding: '20px', background: '#16161a', borderRadius: '12px', border: '1px solid rgba(255,255,255,0.05)' }}>
-              <h4 style={{ margin: '0 0 15px 0', color: '#fff', fontSize: '1rem' }}>Fechamentos Recentes</h4>
+            <div className="adm-card fx-recent">
+              <h4 className="fx-h" data-k="Histórico">Fechamentos Recentes</h4>
               {loading ? (
                 <p style={{ color: '#aaa', fontSize: '0.85rem' }}>Carregando...</p>
               ) : historico.length === 0 ? (
@@ -2682,9 +2620,9 @@ const FluxoCaixa = ({ initialSubTab = 'diario' }) => {
                     const formattedD = formatIsoDate(item?.data);
 
                     return (
-                      <div key={item.id} className="glass" style={{ padding: '12px', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                      <div key={item.id} className="glass fx-rec">
                         <div>
-                          <div style={{ fontWeight: 'bold', fontSize: '0.9rem' }}>📅 {formattedD}</div>
+                         <div style={{ fontWeight: 'bold', fontSize: '0.9rem' }}>{formattedD}</div>
                           <div style={{ fontSize: '0.75rem', color: '#aaa', marginTop: '4px' }}>
                             Ent: <span style={{ color: '#10b981' }}>{formatCurrency(tEnt)}</span> | Saí: <span style={{ color: '#ef4444' }}>-{formatCurrency(tSai)}</span>
                           </div>
@@ -2692,7 +2630,7 @@ const FluxoCaixa = ({ initialSubTab = 'diario' }) => {
                             Saldo: <span style={{ color: '#f59e0b', fontWeight: 'bold' }}>{formatCurrency(sReal)}</span>
                           </div>
                         </div>
-                        <div style={{ display: 'flex', gap: '5px', alignItems: 'center' }}>
+                        <div className="fx-rec-acts">
                           {getComprovanteUrl(item) && (
                             <button 
                               type="button"
@@ -2700,7 +2638,7 @@ const FluxoCaixa = ({ initialSubTab = 'diario' }) => {
                               style={{ padding: '6px 9px', background: '#8b5cf6', border: 'none', borderRadius: '4px', cursor: 'pointer', color: '#fff', fontSize: '0.75rem', fontWeight: 'bold' }}
                               title="Visualizar print da conta anexado neste fechamento"
                             >
-                              📸 Print
+                              Print
                             </button>
                           )}
                           <button 
@@ -2708,20 +2646,20 @@ const FluxoCaixa = ({ initialSubTab = 'diario' }) => {
                             style={{ padding: '6px 10px', background: '#3b82f6', border: 'none', borderRadius: '4px', cursor: 'pointer', color: '#fff', fontSize: '0.75rem', fontWeight: 'bold' }}
                             title="Baixar PDF localmente"
                           >
-                            📄 PDF
+                            PDF
                           </button>
                           <button 
                             onClick={() => handleManualUploadDrive(item)}
                             style={{ padding: '6px 10px', background: '#f59e0b', border: 'none', borderRadius: '4px', cursor: 'pointer', color: '#000', fontWeight: 'bold', fontSize: '0.75rem' }}
                             title="Enviar PDF para o Google Drive"
                           >
-                            ☁️ Drive
+                            Drive
                           </button>
                           <button 
                             onClick={() => handleDelete(item.id)}
                             style={{ padding: '6px 8px', background: '#ef4444', border: 'none', borderRadius: '4px', cursor: 'pointer', color: '#fff', fontSize: '0.75rem' }}
                           >
-                            🗑️
+                            Remover
                           </button>
                         </div>
                       </div>
@@ -2743,7 +2681,7 @@ const FluxoCaixa = ({ initialSubTab = 'diario' }) => {
                   boxShadow: '0 4px 12px rgba(59, 130, 246, 0.15)'
                 }}
               >
-                📂 Ver Histórico Completo ({historico.length} Fechamentos)
+                Ver Histórico Completo ({historico.length} Fechamentos)
               </button>
             </div>
 
@@ -2754,10 +2692,10 @@ const FluxoCaixa = ({ initialSubTab = 'diario' }) => {
 
       {subTab === 'consolidado' && (
         /* Aba de Relatório Consolidado */
-        <div className="panel" style={{ padding: '30px', background: '#16161a', borderRadius: '12px', border: '1px solid rgba(255,255,255,0.05)' }}>
+        <div className="fx-main">
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '25px', flexWrap: 'wrap', gap: '15px' }}>
             <div>
-              <h3 style={{ margin: 0, color: '#fff', fontSize: '1.4rem' }}>📊 Relatório Consolidado de Caixa</h3>
+             <h3 className="fx-h" data-k="Consolidado">Relatório Consolidado de Caixa</h3>
               <p style={{ margin: '5px 0 0 0', color: '#aaa', fontSize: '0.85rem' }}>Estatísticas e somatório dos últimos 5 anos de fechamento.</p>
             </div>
             
@@ -2777,7 +2715,7 @@ const FluxoCaixa = ({ initialSubTab = 'diario' }) => {
           </div>
 
           {/* Cards Consolidado Anual */}
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: '20px', marginBottom: '30px' }}>
+          <div className="fx-kpis">
             <div className="glass" style={{ padding: '20px', borderLeft: '4px solid #10b981' }}>
               <span style={{ color: '#aaa', fontSize: '0.8rem', textTransform: 'uppercase' }}>Total Entradas ({selectedYear})</span>
               <h3 style={{ margin: '8px 0 0 0', fontSize: '1.8rem', color: '#10b981' }}>{formatCurrency(anoEntradas)}</h3>
@@ -2803,7 +2741,7 @@ const FluxoCaixa = ({ initialSubTab = 'diario' }) => {
           />
 
           {/* Tabela Mensal do Ano Selecionado */}
-          <h4 style={{ color: '#fff', fontSize: '1.1rem', marginBottom: '15px', borderBottom: '1px solid #333', paddingBottom: '8px' }}>Movimentação Mês a Mês</h4>
+          <h4 className="fx-h" data-k="Ano">Movimentação Mês a Mês</h4>
           
           <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
             {monthsData.map(m => {
@@ -2882,7 +2820,7 @@ const FluxoCaixa = ({ initialSubTab = 'diario' }) => {
                     <div style={{ background: '#0d0d10', padding: '20px', borderTop: '1px solid #2a2a35' }}>
                       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '15px' }}>
                         <h5 style={{ margin: 0, color: '#60a5fa', fontSize: '0.95rem', textTransform: 'uppercase', letterSpacing: '0.5px' }}>
-                          📋 Relatório de Fechamentos de {m.monthName} ({selectedYear})
+                          Relatório de Fechamentos de {m.monthName} ({selectedYear})
                         </h5>
                         <span style={{ fontSize: '0.78rem', color: '#aaa' }}>
                           Análise individual e exclusão de lançamentos incorretos/testes
@@ -2921,7 +2859,7 @@ const FluxoCaixa = ({ initialSubTab = 'diario' }) => {
                                 <div style={{ padding: '15px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '12px' }}>
                                   <div>
                                     <div style={{ fontWeight: 'bold', fontSize: '0.95rem', color: '#fff', display: 'flex', alignItems: 'center', gap: '8px' }}>
-                                      📅 {formattedD}
+                                      {formattedD}
                                       <span style={{ fontSize: '0.75rem', color: saldoLiquidoDia >= 0 ? '#10b981' : '#ef4444', background: saldoLiquidoDia >= 0 ? '#10b98115' : '#ef444415', padding: '2px 8px', borderRadius: '4px', border: `1px solid ${saldoLiquidoDia >= 0 ? '#10b981' : '#ef4444'}` }}>
                                         Líquido: {formatCurrency(saldoLiquidoDia)}
                                       </span>
@@ -2942,7 +2880,7 @@ const FluxoCaixa = ({ initialSubTab = 'diario' }) => {
                                         style={{ padding: '6px 12px', background: '#8b5cf6', border: 'none', borderRadius: '6px', cursor: 'pointer', color: '#fff', fontSize: '0.8rem', fontWeight: 'bold' }}
                                         title="Visualizar print da conta bancária anexado"
                                       >
-                                        📸 Print
+                                        Print
                                       </button>
                                     )}
                                     <button 
@@ -2950,7 +2888,7 @@ const FluxoCaixa = ({ initialSubTab = 'diario' }) => {
                                       onClick={() => setExpandedDayItems(prev => ({ ...prev, [item.id]: !prev[item.id] }))}
                                       style={{ padding: '6px 12px', background: '#222', border: '1px solid #444', color: '#ccc', borderRadius: '6px', cursor: 'pointer', fontSize: '0.8rem', fontWeight: 'bold' }}
                                     >
-                                      {isItemExpanded ? '▲ Ocultar Itens' : '👁️ Ver Lançamentos'}
+                                     {isItemExpanded ? 'Ocultar Itens' : 'Ver Lançamentos'}
                                     </button>
                                     <button 
                                       type="button"
@@ -2958,7 +2896,7 @@ const FluxoCaixa = ({ initialSubTab = 'diario' }) => {
                                       style={{ padding: '6px 12px', background: '#3b82f6', border: 'none', borderRadius: '6px', cursor: 'pointer', color: '#fff', fontSize: '0.8rem', fontWeight: 'bold' }}
                                       title="Baixar PDF localmente"
                                     >
-                                      📄 PDF
+                                      PDF
                                     </button>
                                     <button 
                                       type="button"
@@ -2966,7 +2904,7 @@ const FluxoCaixa = ({ initialSubTab = 'diario' }) => {
                                       style={{ padding: '6px 12px', background: '#f59e0b', border: 'none', borderRadius: '6px', cursor: 'pointer', color: '#000', fontSize: '0.8rem', fontWeight: 'bold' }}
                                       title="Enviar PDF para o Google Drive"
                                     >
-                                      ☁️ Drive
+                                      Drive
                                     </button>
                                     <button 
                                       type="button"
@@ -2974,7 +2912,7 @@ const FluxoCaixa = ({ initialSubTab = 'diario' }) => {
                                       style={{ padding: '6px 12px', background: 'rgba(239, 68, 68, 0.15)', border: '1px solid #ef4444', borderRadius: '6px', cursor: 'pointer', color: '#ef4444', fontSize: '0.8rem', fontWeight: 'bold' }}
                                       title="Excluir este fechamento"
                                     >
-                                      🗑️ Excluir
+                                      Excluir
                                     </button>
                                   </div>
                                 </div>
@@ -2986,7 +2924,7 @@ const FluxoCaixa = ({ initialSubTab = 'diario' }) => {
                                       
                                       {/* Entradas */}
                                       <div>
-                                        <h6 style={{ margin: '0 0 8px 0', color: '#10b981', fontSize: '0.85rem' }}>🟢 Entradas do Dia</h6>
+                                       <h6 style={{ margin: '0 0 8px 0', color: '#10b981', fontSize: '0.85rem' }}>Entradas do Dia</h6>
                                         {(!item.entradas || item.entradas.length === 0) ? (
                                           <span style={{ fontSize: '0.78rem', color: '#666' }}>Sem entradas digitadas.</span>
                                         ) : (
@@ -3001,7 +2939,7 @@ const FluxoCaixa = ({ initialSubTab = 'diario' }) => {
 
                                       {/* Saídas */}
                                       <div>
-                                        <h6 style={{ margin: '0 0 8px 0', color: '#ef4444', fontSize: '0.85rem' }}>🔴 Saídas do Dia</h6>
+                                       <h6 style={{ margin: '0 0 8px 0', color: '#ef4444', fontSize: '0.85rem' }}>Saídas do Dia</h6>
                                         {(!item.saidas || item.saidas.length === 0) ? (
                                           <span style={{ fontSize: '0.78rem', color: '#666' }}>Sem saídas digitadas.</span>
                                         ) : (
@@ -3036,11 +2974,11 @@ const FluxoCaixa = ({ initialSubTab = 'diario' }) => {
 
       {/* Sub-Aba: Extrato Geral e Consulta de Lançamentos */}
       {subTab === 'extrato' && (
-        <div className="panel" style={{ padding: '30px', background: '#16161a', borderRadius: '12px', border: '1px solid rgba(255,255,255,0.05)' }}>
+        <div className="fx-main">
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '25px', flexWrap: 'wrap', gap: '15px' }}>
             <div>
-              <h3 style={{ margin: 0, color: '#fff', fontSize: '1.4rem', display: 'flex', alignItems: 'center', gap: '10px' }}>
-                🔍 Consulta Geral de Lançamentos
+              <h3 className="fx-h" data-k="Extrato">
+                Consulta Geral de Lançamentos
               </h3>
               <p style={{ margin: '5px 0 0 0', color: '#aaa', fontSize: '0.85rem' }}>
                 Histórico unificado de tudo o que foi recebido e pago na oficina, sem precisar abrir dia a dia.
@@ -3058,16 +2996,16 @@ const FluxoCaixa = ({ initialSubTab = 'diario' }) => {
                   boxShadow: '0 4px 12px rgba(16, 185, 129, 0.25)'
                 }}
               >
-                📥 Exportar Planilha (CSV)
+                Exportar Planilha (CSV)
               </button>
             </div>
           </div>
 
           {/* Cards de Resumo Financeiro do Filtro Atual */}
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '15px', marginBottom: '25px' }}>
+          <div className="fx-kpis fx-kpis4">
             <div style={{ background: 'rgba(16, 185, 129, 0.08)', border: '1px solid rgba(16, 185, 129, 0.25)', borderRadius: '10px', padding: '16px' }}>
               <span style={{ fontSize: '0.75rem', textTransform: 'uppercase', letterSpacing: '0.5px', color: '#10b981', fontWeight: 'bold' }}>
-                🟢 Total Recebido (Entradas)
+                Total Recebido (Entradas)
               </span>
               <div style={{ fontSize: '1.5rem', fontWeight: 'bold', color: '#10b981', marginTop: '6px' }}>
                 +{formatCurrency(totalFiltradoEntradas)}
@@ -3079,7 +3017,7 @@ const FluxoCaixa = ({ initialSubTab = 'diario' }) => {
 
             <div style={{ background: 'rgba(239, 68, 68, 0.08)', border: '1px solid rgba(239, 68, 68, 0.25)', borderRadius: '10px', padding: '16px' }}>
               <span style={{ fontSize: '0.75rem', textTransform: 'uppercase', letterSpacing: '0.5px', color: '#ef4444', fontWeight: 'bold' }}>
-                🔴 Total Pago (Saídas)
+                Total Pago (Saídas)
               </span>
               <div style={{ fontSize: '1.5rem', fontWeight: 'bold', color: '#ef4444', marginTop: '6px' }}>
                 -{formatCurrency(totalFiltradoSaidas)}
@@ -3091,7 +3029,7 @@ const FluxoCaixa = ({ initialSubTab = 'diario' }) => {
 
             <div style={{ background: 'rgba(59, 130, 246, 0.08)', border: '1px solid rgba(59, 130, 246, 0.25)', borderRadius: '10px', padding: '16px' }}>
               <span style={{ fontSize: '0.75rem', textTransform: 'uppercase', letterSpacing: '0.5px', color: '#60a5fa', fontWeight: 'bold' }}>
-                ⚖️ Saldo Líquido do Período
+                Saldo Líquido do Período
               </span>
               <div style={{ fontSize: '1.5rem', fontWeight: 'bold', color: saldoFiltradoLiquido >= 0 ? '#10b981' : '#ef4444', marginTop: '6px' }}>
                 {formatCurrency(saldoFiltradoLiquido)}
@@ -3103,7 +3041,7 @@ const FluxoCaixa = ({ initialSubTab = 'diario' }) => {
 
             <div style={{ background: 'rgba(245, 158, 11, 0.08)', border: '1px solid rgba(245, 158, 11, 0.25)', borderRadius: '10px', padding: '16px' }}>
               <span style={{ fontSize: '0.75rem', textTransform: 'uppercase', letterSpacing: '0.5px', color: '#f59e0b', fontWeight: 'bold' }}>
-                📊 Quantidade de Lançamentos
+                Quantidade de Lançamentos
               </span>
               <div style={{ fontSize: '1.5rem', fontWeight: 'bold', color: '#fff', marginTop: '6px' }}>
                 {filteredTransactions.length}
@@ -3115,29 +3053,24 @@ const FluxoCaixa = ({ initialSubTab = 'diario' }) => {
           </div>
 
           {/* Painel de Filtros */}
-          <div style={{ background: '#0f0f13', border: '1px solid #2a2a35', borderRadius: '10px', padding: '18px', marginBottom: '25px', display: 'flex', flexDirection: 'column', gap: '15px' }}>
+          <div className="fx-filters">
             
             {/* Linha 1: Período Rápido */}
             <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
               <span style={{ fontSize: '0.8rem', color: '#888', fontWeight: 'bold', minWidth: '70px' }}>Período:</span>
               {[
-                { id: 'mes_atual', label: '📅 Este Mês' },
-                { id: 'hoje', label: '☀️ Hoje' },
-                { id: 'mes_anterior', label: '⏮️ Mês Passado' },
-                { id: 'ano_atual', label: '📈 Este Ano' },
-                { id: 'todos', label: '🌐 Todo o Histórico' },
-                { id: 'custom', label: '🗓️ Personalizado...' }
+               { id: 'mes_atual', label: 'Este Mês' },
+               { id: 'hoje', label: 'Hoje' },
+               { id: 'mes_anterior', label: 'Mês Passado' },
+               { id: 'ano_atual', label: 'Este Ano' },
+               { id: 'todos', label: 'Todo o Histórico' },
+               { id: 'custom', label: 'Personalizado...' }
               ].map(p => (
                 <button
                   key={p.id}
                   type="button"
                   onClick={() => { setExtratoPeriodo(p.id); setExtratoPagina(1); }}
-                  style={{
-                    padding: '6px 12px', borderRadius: '6px', fontSize: '0.8rem', fontWeight: 'bold', cursor: 'pointer',
-                    background: extratoPeriodo === p.id ? '#3b82f6' : '#181820',
-                    color: extratoPeriodo === p.id ? '#fff' : '#aaa',
-                    border: `1px solid ${extratoPeriodo === p.id ? '#3b82f6' : '#2a2a35'}`
-                  }}
+                  className={`fx-chip${extratoPeriodo === p.id ? ' on' : ''}`}
                 >
                   {p.label}
                 </button>
@@ -3184,19 +3117,14 @@ const FluxoCaixa = ({ initialSubTab = 'diario' }) => {
               <div style={{ display: 'flex', gap: '6px' }}>
                 {[
                   { id: 'todos', label: 'Todos' },
-                  { id: 'entradas', label: '🟢 Recebidos' },
-                  { id: 'saidas', label: '🔴 Pagos' }
+                 { id: 'entradas', label: 'Recebidos' },
+                 { id: 'saidas', label: 'Pagos' }
                 ].map(t => (
                   <button
                     key={t.id}
                     type="button"
                     onClick={() => { setExtratoTipo(t.id); setExtratoPagina(1); }}
-                    style={{
-                      padding: '7px 12px', borderRadius: '6px', fontSize: '0.8rem', fontWeight: 'bold', cursor: 'pointer',
-                      background: extratoTipo === t.id ? (t.id === 'entradas' ? '#10b981' : t.id === 'saidas' ? '#ef4444' : '#fff') : '#181820',
-                      color: extratoTipo === t.id ? '#000' : '#aaa',
-                      border: `1px solid ${extratoTipo === t.id ? 'transparent' : '#2a2a35'}`
-                    }}
+                    className={`fx-chip${extratoTipo === t.id ? ' on' : ''}`}
                   >
                     {t.label}
                   </button>
@@ -3209,7 +3137,7 @@ const FluxoCaixa = ({ initialSubTab = 'diario' }) => {
                 onChange={(e) => { setExtratoConta(e.target.value); setExtratoPagina(1); }}
                 style={{ padding: '7px 12px', background: '#181820', border: '1px solid #2a2a35', borderRadius: '6px', color: '#fff', fontSize: '0.8rem', fontWeight: 'bold' }}
               >
-                <option value="todas">🏦 Todas as Contas</option>
+               <option value="todas">Todas as Contas</option>
                 {todasAsContasDisponiveis.map(c => (
                   <option key={c} value={c}>{c}</option>
                 ))}
@@ -3221,7 +3149,7 @@ const FluxoCaixa = ({ initialSubTab = 'diario' }) => {
                   type="text"
                   value={extratoBusca}
                   onChange={(e) => { setExtratoBusca(e.target.value); setExtratoPagina(1); }}
-                  placeholder="🔍 Buscar por cliente, placa, serviço, peça, conta, valor..."
+                 placeholder="Buscar por cliente, placa, serviço, peça, conta, valor..."
                   style={{ width: '100%', padding: '8px 12px', background: '#181820', border: '1px solid #2a2a35', borderRadius: '6px', color: '#fff', fontSize: '0.85rem' }}
                 />
                 {extratoBusca && (
@@ -3282,7 +3210,7 @@ const FluxoCaixa = ({ initialSubTab = 'diario' }) => {
                         }}
                       >
                         <td style={{ padding: '12px 15px', whiteSpace: 'nowrap', fontWeight: '500', color: '#ccc' }}>
-                          📅 {formatIsoDate(item.data)}
+                          {formatIsoDate(item.data)}
                           {item.origem === 'rascunho' && (
                             <span style={{ marginLeft: '6px', fontSize: '0.68rem', background: '#f59e0b20', color: '#f59e0b', border: '1px solid #f59e0b40', borderRadius: '4px', padding: '1px 5px' }}>
                               Hoje
@@ -3296,7 +3224,7 @@ const FluxoCaixa = ({ initialSubTab = 'diario' }) => {
                             color: isEntrada ? '#10b981' : '#ef4444',
                             border: `1px solid ${isEntrada ? '#10b98140' : '#ef444440'}`
                           }}>
-                            {isEntrada ? '🟢 Recebido' : '🔴 Pago'}
+                           {isEntrada ? 'Recebido' : 'Pago'}
                           </span>
                         </td>
                         <td style={{ padding: '12px 15px', color: '#fff', fontWeight: '500' }}>
@@ -3330,7 +3258,7 @@ const FluxoCaixa = ({ initialSubTab = 'diario' }) => {
                               }}
                               title={`Gerar PDF do fechamento de ${formatIsoDate(item.data)}`}
                             >
-                              📄 PDF
+                              PDF
                             </button>
                           ) : (
                             <span style={{ fontSize: '0.72rem', color: '#666' }}>Em edição</span>
@@ -3355,11 +3283,7 @@ const FluxoCaixa = ({ initialSubTab = 'diario' }) => {
                   type="button"
                   disabled={extratoPagina === 1}
                   onClick={() => setExtratoPagina(p => Math.max(1, p - 1))}
-                  style={{
-                    padding: '6px 12px', borderRadius: '6px', background: extratoPagina === 1 ? '#111' : '#222',
-                    border: '1px solid #333', color: extratoPagina === 1 ? '#555' : '#fff',
-                    cursor: extratoPagina === 1 ? 'not-allowed' : 'pointer', fontSize: '0.8rem'
-                  }}
+                  className="fx-pg"
                 >
                   ◀ Anterior
                 </button>
@@ -3370,11 +3294,7 @@ const FluxoCaixa = ({ initialSubTab = 'diario' }) => {
                   type="button"
                   disabled={extratoPagina === totalPaginas}
                   onClick={() => setExtratoPagina(p => Math.min(totalPaginas, p + 1))}
-                  style={{
-                    padding: '6px 12px', borderRadius: '6px', background: extratoPagina === totalPaginas ? '#111' : '#222',
-                    border: '1px solid #333', color: extratoPagina === totalPaginas ? '#555' : '#fff',
-                    cursor: extratoPagina === totalPaginas ? 'not-allowed' : 'pointer', fontSize: '0.8rem'
-                  }}
+                  className="fx-pg"
                 >
                   Próxima ▶
                 </button>
@@ -3384,6 +3304,8 @@ const FluxoCaixa = ({ initialSubTab = 'diario' }) => {
         </div>
       )}
 
+      {createPortal(
+        <div className="adm fx fx-portal">
       {/* Modal Overlay do Histórico Completo de Fechamentos */}
       {showFullHistoryModal && (
         <div style={{
@@ -3401,7 +3323,7 @@ const FluxoCaixa = ({ initialSubTab = 'diario' }) => {
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '20px', borderBottom: '1px solid #222', paddingBottom: '15px' }}>
               <div>
                 <h3 style={{ margin: 0, color: '#60a5fa', fontSize: '1.3rem', display: 'flex', alignItems: 'center', gap: '10px' }}>
-                  📂 Histórico Completo de Fechamentos ({historico.length} registros)
+                  Histórico Completo de Fechamentos ({historico.length} registros)
                 </h3>
                 <p style={{ margin: '4px 0 0 0', color: '#aaa', fontSize: '0.85rem' }}>
                   Consulte todos os fechamentos gravados, visualize lançamentos detalhados ou baixe/suba os PDFs.
@@ -3427,7 +3349,7 @@ const FluxoCaixa = ({ initialSubTab = 'diario' }) => {
             </div>
 
             {/* Lista Filtrada */}
-            <div style={{ flex: 1, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '12px', paddingRight: '5px' }}>
+            <div className="fx-hist-list" style={{ flex: 1, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '12px', paddingRight: '5px' }}>
               {safeArray(historico)
                 .filter(item => {
                   if (!item) return false;
@@ -3446,7 +3368,7 @@ const FluxoCaixa = ({ initialSubTab = 'diario' }) => {
                     <div key={item.id} style={{ background: '#18181f', border: '1px solid #2a2a35', borderRadius: '10px', overflow: 'hidden' }}>
                       <div style={{ padding: '15px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '10px' }}>
                         <div>
-                          <div style={{ fontWeight: 'bold', fontSize: '1rem', color: '#fff' }}>📅 Fechamento de {formattedD}</div>
+                         <div style={{ fontWeight: 'bold', fontSize: '1rem', color: '#fff' }}>Fechamento de {formattedD}</div>
                           <div style={{ fontSize: '0.8rem', color: '#aaa', marginTop: '4px' }}>
                             Entradas: <strong style={{ color: '#10b981' }}>+{formatCurrency(tEnt)}</strong> | 
                             Saídas: <strong style={{ color: '#ef4444' }}>-{formatCurrency(tSai)}</strong> | 
@@ -3462,7 +3384,7 @@ const FluxoCaixa = ({ initialSubTab = 'diario' }) => {
                               style={{ padding: '6px 12px', background: '#8b5cf6', border: 'none', borderRadius: '6px', cursor: 'pointer', color: '#fff', fontSize: '0.8rem', fontWeight: 'bold' }}
                               title="Visualizar print da conta anexado neste fechamento"
                             >
-                              📸 Ver Print
+                              Ver Print
                             </button>
                           )}
                           <button 
@@ -3470,7 +3392,7 @@ const FluxoCaixa = ({ initialSubTab = 'diario' }) => {
                             onClick={() => setExpandedDayItems(prev => ({ ...prev, [item.id]: !prev[item.id] }))}
                             style={{ padding: '6px 12px', background: '#222', border: '1px solid #444', color: '#ccc', borderRadius: '6px', cursor: 'pointer', fontSize: '0.8rem', fontWeight: 'bold' }}
                           >
-                            {isItemExpanded ? '▲ Ocultar Itens' : '👁️ Ver Lançamentos'}
+                           {isItemExpanded ? 'Ocultar Itens' : 'Ver Lançamentos'}
                           </button>
                           <button 
                             type="button"
@@ -3478,7 +3400,7 @@ const FluxoCaixa = ({ initialSubTab = 'diario' }) => {
                             style={{ padding: '6px 12px', background: '#3b82f6', border: 'none', borderRadius: '6px', cursor: 'pointer', color: '#fff', fontSize: '0.8rem', fontWeight: 'bold' }}
                             title="Baixar PDF localmente"
                           >
-                            📄 PDF
+                            PDF
                           </button>
                           <button 
                             type="button"
@@ -3486,7 +3408,7 @@ const FluxoCaixa = ({ initialSubTab = 'diario' }) => {
                             style={{ padding: '6px 12px', background: '#f59e0b', border: 'none', borderRadius: '6px', cursor: 'pointer', color: '#000', fontSize: '0.8rem', fontWeight: 'bold' }}
                             title="Enviar PDF para o Google Drive"
                           >
-                            ☁️ Drive
+                            Drive
                           </button>
                           <button 
                             type="button"
@@ -3494,7 +3416,7 @@ const FluxoCaixa = ({ initialSubTab = 'diario' }) => {
                             style={{ padding: '6px 12px', background: 'rgba(239, 68, 68, 0.15)', border: '1px solid #ef4444', borderRadius: '6px', cursor: 'pointer', color: '#ef4444', fontSize: '0.8rem', fontWeight: 'bold' }}
                             title="Excluir este fechamento"
                           >
-                            🗑️ Excluir
+                            Excluir
                           </button>
                         </div>
                       </div>
@@ -3504,7 +3426,7 @@ const FluxoCaixa = ({ initialSubTab = 'diario' }) => {
                         <div style={{ padding: '15px', background: '#0d0d10', borderTop: '1px solid #22222a' }}>
                           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '20px' }}>
                             <div>
-                              <h6 style={{ margin: '0 0 8px 0', color: '#10b981', fontSize: '0.85rem' }}>🟢 Entradas do Dia</h6>
+                             <h6 style={{ margin: '0 0 8px 0', color: '#10b981', fontSize: '0.85rem' }}>Entradas do Dia</h6>
                               {(!item.entradas || item.entradas.length === 0) ? (
                                 <span style={{ fontSize: '0.78rem', color: '#666' }}>Sem entradas.</span>
                               ) : (
@@ -3517,7 +3439,7 @@ const FluxoCaixa = ({ initialSubTab = 'diario' }) => {
                               )}
                             </div>
                             <div>
-                              <h6 style={{ margin: '0 0 8px 0', color: '#ef4444', fontSize: '0.85rem' }}>🔴 Saídas do Dia</h6>
+                             <h6 style={{ margin: '0 0 8px 0', color: '#ef4444', fontSize: '0.85rem' }}>Saídas do Dia</h6>
                               {(!item.saidas || item.saidas.length === 0) ? (
                                 <span style={{ fontSize: '0.78rem', color: '#666' }}>Sem saídas.</span>
                               ) : (
@@ -3542,7 +3464,7 @@ const FluxoCaixa = ({ initialSubTab = 'diario' }) => {
                                 <img src={getComprovanteUrl(item)} alt="Print da Conta" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
                               </div>
                               <div>
-                                <div style={{ color: '#fff', fontSize: '0.85rem', fontWeight: 600 }}>📸 Print da Conta Bancária Anexado</div>
+                               <div style={{ color: '#fff', fontSize: '0.85rem', fontWeight: 600 }}>Print da Conta Bancária Anexado</div>
                                 <button 
                                   type="button"
                                   onClick={() => setModalImage({ url: getComprovanteUrl(item), title: 'Print da Conta Bancária', date: item.data })}
@@ -3619,8 +3541,7 @@ const FluxoCaixa = ({ initialSubTab = 'diario' }) => {
               background: '#1a1a24'
             }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-                <span style={{ fontSize: '1.4rem' }}>🏦</span>
-                <div>
+                               <div>
                   <h4 style={{ margin: 0, color: '#fff', fontSize: '1.05rem', fontWeight: 600 }}>
                     Gerenciador de Contas / Bancos
                   </h4>
@@ -3664,8 +3585,7 @@ const FluxoCaixa = ({ initialSubTab = 'diario' }) => {
                 gap: '10px',
                 alignItems: 'flex-start'
               }}>
-                <span style={{ fontSize: '1.2rem', marginTop: '1px' }}>🛡️</span>
-                <div style={{ fontSize: '0.78rem', color: '#a7f3d0', lineHeight: 1.45 }}>
+                               <div style={{ fontSize: '0.78rem', color: '#a7f3d0', lineHeight: 1.45 }}>
                   <strong>Garantia de Segurança Histórica:</strong> Remover ou desativar um banco não altera, não apaga e não prejudica nenhum lançamento ou fechamento anterior já registrado. Os relatórios passados continuam 100% intactos com o nome do banco original gravado.
                 </div>
               </div>
@@ -3706,7 +3626,7 @@ const FluxoCaixa = ({ initialSubTab = 'diario' }) => {
                     gap: '6px'
                   }}
                 >
-                  {savingConta ? 'Salvando...' : '➕ Cadastrar Banco'}
+                 {savingConta ? 'Salvando...' : 'Cadastrar Banco'}
                 </button>
               </form>
 
@@ -3730,8 +3650,7 @@ const FluxoCaixa = ({ initialSubTab = 'diario' }) => {
                       }}
                     >
                       <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-                        <span style={{ fontSize: '1rem' }}>🏛️</span>
-                        <div>
+                                               <div>
                           <span style={{ color: '#fff', fontWeight: 600, fontSize: '0.9rem' }}>{c.nome}</span>
                           <span style={{ marginLeft: '8px', fontSize: '0.68rem', background: 'rgba(16, 185, 129, 0.15)', color: '#10b981', padding: '2px 6px', borderRadius: '4px', border: '1px solid rgba(16, 185, 129, 0.3)' }}>
                             Ativo
@@ -3756,7 +3675,7 @@ const FluxoCaixa = ({ initialSubTab = 'diario' }) => {
                         }}
                         title="Remover das opções de novos lançamentos (preserva o histórico)"
                       >
-                        🗑️ Remover da Lista
+                        Remover da Lista
                       </button>
                     </div>
                   ))}
@@ -3785,8 +3704,7 @@ const FluxoCaixa = ({ initialSubTab = 'diario' }) => {
                         }}
                       >
                         <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-                          <span style={{ fontSize: '0.9rem', filter: 'grayscale(1)' }}>🏛️</span>
-                          <span style={{ color: '#888', fontSize: '0.85rem' }}>{c.nome}</span>
+                                                   <span style={{ color: '#888', fontSize: '0.85rem' }}>{c.nome}</span>
                           <span style={{ fontSize: '0.68rem', background: '#222', color: '#777', padding: '1px 5px', borderRadius: '4px' }}>
                             Inativo
                           </span>
@@ -3805,7 +3723,7 @@ const FluxoCaixa = ({ initialSubTab = 'diario' }) => {
                             cursor: 'pointer'
                           }}
                         >
-                          🔄 Reativar
+                          Reativar
                         </button>
                       </div>
                     ))}
@@ -3857,7 +3775,7 @@ const FluxoCaixa = ({ initialSubTab = 'diario' }) => {
             padding: '20px'
           }}
         >
-          <div 
+          <div className="fx-zoom-box"
             onClick={(e) => e.stopPropagation()}
             style={{
               backgroundColor: '#16161f',
@@ -3881,8 +3799,7 @@ const FluxoCaixa = ({ initialSubTab = 'diario' }) => {
               background: '#1a1a24'
             }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-                <span style={{ fontSize: '1.3rem' }}>📸</span>
-                <div>
+                               <div>
                   <h5 style={{ margin: 0, color: '#fff', fontSize: '1rem', fontWeight: 600 }}>
                     {modalImage.title || 'Print da Conta Bancária'}
                   </h5>
@@ -3951,7 +3868,7 @@ const FluxoCaixa = ({ initialSubTab = 'diario' }) => {
               gap: '10px'
             }}>
               <span style={{ fontSize: '0.78rem', color: '#888' }}>
-                💡 Extrato / Saldo anexado ao fechamento
+                Extrato / Saldo anexado ao fechamento
               </span>
               <div style={{ display: 'flex', gap: '10px' }}>
                 <a
@@ -3972,7 +3889,7 @@ const FluxoCaixa = ({ initialSubTab = 'diario' }) => {
                     gap: '6px'
                   }}
                 >
-                  ⬇️ Abrir Original / Baixar
+                  Abrir Original / Baixar
                 </a>
                 <button
                   type="button"
@@ -3994,6 +3911,9 @@ const FluxoCaixa = ({ initialSubTab = 'diario' }) => {
             </div>
           </div>
         </div>
+      )}
+        </div>,
+        document.body
       )}
 
     </div>

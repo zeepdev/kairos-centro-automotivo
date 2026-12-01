@@ -1,6 +1,8 @@
 import React, { useState, useEffect, useMemo } from 'react';
+import { createPortal } from 'react-dom';
 import { supabase } from '../../lib/supabase';
 import { registrarLog } from '../../services/logService';
+import './gastos.css';
 
 const STORAGE_KEY = 'kadosh_gastos_fixos';
 const ALERT_STORAGE_KEY = 'kadosh_gastos_alert_sent_date';
@@ -872,7 +874,8 @@ export default function GastosFixos() {
         // Filtro por Status
         if (statusFilter === 'vencido' && vencidasCount === 0) return false;
         if (statusFilter === 'alerta7dias' && alertasCount === 0) return false;
-        if (statusFilter === 'pago' && pagasCount !== totalParcelas) return false;
+        // "Pagos": grupo entra se tiver ao menos 1 parcela paga (antes exigia todas pagas e a lista vinha vazia)
+        if (statusFilter === 'pago' && pagasCount === 0) return false;
         if (statusFilter === 'em_aberto' && (pagasCount === totalParcelas || (vencidasCount > 0 && pagasCount === 0))) return false;
 
         // Filtro por Categoria
@@ -960,399 +963,460 @@ export default function GastosFixos() {
 
 
 
-  return (
-    <div style={{ padding: '20px 0' }}>
-      
-      {/* Header com Ações e Alerta de E-mail */}
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '25px', flexWrap: 'wrap', gap: '15px' }}>
-        <div>
-          <h2 style={{ color: '#fff', margin: 0, fontSize: '1.4rem', display: 'flex', alignItems: 'center', gap: '10px' }}>
-            📌 Gestão de Gastos Fixos & Recorrentes
-          </h2>
-          <p style={{ color: '#aaa', margin: '4px 0 0 0', fontSize: '0.85rem' }}>
-            Organização de contas a pagar, parcelamentos e vencimentos com status automáticos.
-          </p>
+  const modalCadastro = showModal && (
+    <div className="gx-ov" role="dialog" aria-modal="true" aria-label={editingGasto ? 'Editar gasto' : 'Cadastrar novo gasto ou parcelamento'}>
+      <div className="gx-modal">
+        <div className="gx-mhead">
+          <h3>{editingGasto ? 'Editar gasto' : 'Cadastrar novo gasto / parcelamento'}</h3>
+          <button type="button" className="adm-ico" onClick={() => setShowModal(false)} title="Fechar" aria-label="Fechar">{GX.close}</button>
         </div>
 
-        <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
-          <button 
+        <form onSubmit={handleSaveGasto}>
+          {/* Seletor de Tipo de Gasto: Simples vs Parcelado */}
+          {!editingGasto && (
+            <div className="gx-sec">
+              <span className="gx-k">Tipo de lançamento</span>
+              <div className="gx-types">
+                <button type="button" className={`gx-type${tipoCadastro === 'simples' ? ' on' : ''}`} aria-pressed={tipoCadastro === 'simples'} onClick={() => setTipoCadastro('simples')}>
+                  <strong>Gasto recorrente contínuo</strong>
+                  <span>Ex: Aluguel, Energia, Internet</span>
+                </button>
+                <button type="button" className={`gx-type${tipoCadastro === 'parcelado' ? ' on' : ''}`} aria-pressed={tipoCadastro === 'parcelado'} onClick={() => setTipoCadastro('parcelado')}>
+                  <strong>Parcelamento / parcela mãe</strong>
+                  <span>Ex: Equipamento em 3x ou até Mês 12</span>
+                </button>
+              </div>
+            </div>
+          )}
+
+          <div className="gx-sec">
+            <span className="gx-k">Dados do gasto</span>
+            <div className="gx-f">
+              <label htmlFor="gx-desc">Descrição da despesa / nome da conta *</label>
+              <input id="gx-desc" className="gx-in" type="text" placeholder="Ex: Financiamento Elevador, Aluguel do Galpão, Seguro Oficina" value={descricao} onChange={e => setDescricao(e.target.value)} required />
+            </div>
+            <div className="gx-grid2">
+              <div className="gx-f">
+                <label htmlFor="gx-cat">Categoria do gasto</label>
+                <select id="gx-cat" className="gx-in" value={categoria} onChange={e => setCategoria(e.target.value)}>
+                  {CATEGORIAS.map((cat, i) => (
+                    <option key={i} value={cat}>{cat}</option>
+                  ))}
+                </select>
+              </div>
+              <div className="gx-f">
+                <label htmlFor="gx-val">{tipoCadastro === 'parcelado' ? 'Valor de cada parcela (R$) *' : 'Valor estimado ou fixo (R$) *'}</label>
+                <input id="gx-val" className="gx-in gx-num" type="number" step="0.01" placeholder="0.00" value={valor} onChange={e => setValor(e.target.value)} required />
+              </div>
+            </div>
+          </div>
+
+          {/* Se for Parcelamento: opções de definição de término (Data Final ou Qtd Parcelas) */}
+          {tipoCadastro === 'parcelado' && !editingGasto && (
+            <div className="gx-sec">
+              <span className="gx-k">Definição do parcelamento</span>
+              <div className="gx-radios" role="radiogroup" aria-label="Definição do parcelamento">
+                <label className={modoParcelas === 'data_final' ? 'on' : ''}>
+                  <input type="radio" name="modoParcelas" checked={modoParcelas === 'data_final'} onChange={() => setModoParcelas('data_final')} />
+                  Até data final (Ex: Mês 12)
+                </label>
+                <label className={modoParcelas === 'qtd_parcelas' ? 'on' : ''}>
+                  <input type="radio" name="modoParcelas" checked={modoParcelas === 'qtd_parcelas'} onChange={() => setModoParcelas('qtd_parcelas')} />
+                  Por quantidade de parcelas (Ex: 12x)
+                </label>
+              </div>
+
+              <div className="gx-grid2">
+                <div className="gx-f">
+                  <label htmlFor="gx-ini">Data da 1ª parcela (início) *</label>
+                  <input id="gx-ini" className="gx-in" type="date" value={dataVencimento} onChange={e => setDataVencimento(e.target.value)} required />
+                </div>
+                {modoParcelas === 'data_final' ? (
+                  <div className="gx-f">
+                    <label htmlFor="gx-fim">Data final limite (última parcela) *</label>
+                    <input id="gx-fim" className="gx-in" type="date" value={dataFinal} onChange={e => setDataFinal(e.target.value)} required />
+                  </div>
+                ) : (
+                  <div className="gx-f">
+                    <label htmlFor="gx-qtd">Quantidade de parcelas *</label>
+                    <input id="gx-qtd" className="gx-in gx-num" type="number" min="2" max="120" value={qtdParcelas} onChange={e => setQtdParcelas(e.target.value)} required />
+                  </div>
+                )}
+              </div>
+
+              {/* Prévia dinâmica das parcelas */}
+              {datasPrevia.length > 0 && (
+                <div className="gx-prev">
+                  <strong>
+                    Prévia: serão criadas {datasPrevia.length} parcelas sob a parcela mãe (Total: {formatCurrency((parseFloat(valor) || 0) * datasPrevia.length)})
+                  </strong>
+                  <div className="gx-prev-list">
+                    {datasPrevia.map((dt, i) => (
+                      <div key={i}>
+                        <span>Parcela {i + 1} de {datasPrevia.length}</span>
+                        <span className="gx-num">{formatDate(dt)}</span>
+                        <span className="gx-num">{formatCurrency(parseFloat(valor) || 0)}</span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* Se for Gasto Simples: campos normais */}
+          {(tipoCadastro === 'simples' || editingGasto) && (
+            <div className="gx-sec">
+              <span className="gx-k">Prazos</span>
+              <div className="gx-grid2">
+                <div className="gx-f">
+                  <label htmlFor="gx-venc">Data de vencimento *</label>
+                  <input id="gx-venc" className="gx-in" type="date" value={dataVencimento} onChange={e => setDataVencimento(e.target.value)} required />
+                </div>
+                <div className="gx-f">
+                  <label htmlFor="gx-final">Data final de término (opcional)</label>
+                  <input id="gx-final" className="gx-in" type="date" value={dataFinal} onChange={e => setDataFinal(e.target.value)} />
+                </div>
+              </div>
+            </div>
+          )}
+
+          <div className="gx-sec">
+            <span className="gx-k">Recorrência e situação</span>
+            <div className="gx-grid2">
+              <div className="gx-f">
+                <label htmlFor="gx-rec">Recorrência</label>
+                <select id="gx-rec" className="gx-in" value={recorrencia} onChange={e => setRecorrencia(e.target.value)}>
+                  {RECORRENCIAS.map(r => (
+                    <option key={r.id} value={r.id}>{r.label}</option>
+                  ))}
+                </select>
+              </div>
+              <div className="gx-f">
+                <label htmlFor="gx-st">Status inicial</label>
+                <select id="gx-st" className="gx-in" value={status} onChange={e => setStatus(e.target.value)}>
+                  <option value="em_aberto">Em aberto (automático)</option>
+                  <option value="pago">Já pago</option>
+                </select>
+              </div>
+            </div>
+            <div className="gx-f">
+              <label htmlFor="gx-obs">Observações / detalhes adicionais</label>
+              <textarea id="gx-obs" className="gx-in" rows={3} placeholder="Instruções de pagamento, código de barras ou detalhes..." value={observacoes} onChange={e => setObservacoes(e.target.value)} />
+            </div>
+          </div>
+
+          <div className="gx-foot">
+            <button type="button" className="adm-btn-ghost" onClick={() => setShowModal(false)}>Cancelar</button>
+            <button type="submit" className="adm-primary">
+              {editingGasto ? 'Salvar alterações' : (tipoCadastro === 'parcelado' ? `Gerar ${datasPrevia.length} parcelas agrupadas` : 'Salvar gasto fixo')}
+            </button>
+          </div>
+        </form>
+      </div>
+    </div>
+  );
+
+  const modalPagamento = payingGasto && (
+    <div className="gx-ov" role="dialog" aria-modal="true" aria-label="Confirmar pagamento do gasto">
+      <div className="gx-modal gx-modal-sm">
+        <div className="gx-mhead">
+          <h3>Confirmar pagamento do gasto</h3>
+          <button type="button" className="adm-ico" onClick={() => setPayingGasto(null)} title="Fechar" aria-label="Fechar">{GX.close}</button>
+        </div>
+
+        <div className="gx-sec gx-who">
+          <strong>{payingGasto.descricao}</strong>
+          <span>Categoria: {payingGasto.categoria}</span>
+        </div>
+
+        <form onSubmit={handleConfirmPayGasto}>
+          <div className="gx-sec">
+            <span className="gx-k">Valor pago</span>
+            <div className="gx-f">
+              <label htmlFor="gx-real">Valor realmente pago nesta conta (R$) *</label>
+              <input id="gx-real" className="gx-in gx-num gx-big" type="number" step="0.01" value={payingValorReal} onChange={e => setPayingValorReal(e.target.value)} required />
+              <small className="gx-hint">Para contas com variações (Energia, Água, etc.), digite o valor exato cobrado na fatura.</small>
+            </div>
+            <div className="gx-chk">
+              <input type="checkbox" id="chk-update-estimate" checked={updateDefaultEstimate} onChange={e => setUpdateDefaultEstimate(e.target.checked)} />
+              <label htmlFor="chk-update-estimate">Atualizar valor padrão estimado para as próximas recorrências</label>
+            </div>
+          </div>
+
+          <div className="gx-sec">
+            <span className="gx-k">Forma e conta</span>
+            <div className="gx-grid2">
+              <div className="gx-f">
+                <label htmlFor="gx-met">Forma de pagamento</label>
+                <select id="gx-met" className="gx-in" value={metodoPagamento} onChange={e => setMetodoPagamento(e.target.value)}>
+                  <option value="PIX">PIX</option>
+                  <option value="Boleto">Boleto Bancário</option>
+                  <option value="Cartão Crédito">Cartão de Crédito</option>
+                  <option value="Cartão Débito">Cartão de Débito</option>
+                  <option value="Dinheiro">Dinheiro Espécie</option>
+                </select>
+              </div>
+              <div className="gx-f gx-span2">
+                <label htmlFor="gx-conta">Conta de saída</label>
+                <select id="gx-conta" className="gx-in" value={contaDestino} onChange={e => setContaDestino(e.target.value)}>
+                  <option value="Mercado Pago KAIRÓS">Mercado Pago KAIRÓS (Reserva)</option>
+                  <option value="Mercado Pago ROMANOS">Mercado Pago ROMANOS (Fundo de Caixa)</option>
+                  <option value="Caixa da Empresa">Caixa da Empresa (Cofre/Espécie)</option>
+                </select>
+              </div>
+            </div>
+          </div>
+
+          <div className="gx-foot">
+            <button type="button" className="adm-btn-ghost" onClick={() => setPayingGasto(null)}>Cancelar</button>
+            <button type="submit" className="adm-primary">Confirmar baixa (lançar saída)</button>
+          </div>
+        </form>
+      </div>
+    </div>
+  );
+
+  return (
+    <div className="gx">
+
+      {/* Header com Ações e Alerta de E-mail */}
+      <div className="gx-head">
+        <div>
+          <span className="adm-kicker">GASTOS</span>
+          <h2 className="adm-agenda-title">Gastos fixos e recorrentes</h2>
+          <p className="gx-sub">Organização de contas a pagar, parcelamentos e vencimentos com status automáticos.</p>
+        </div>
+
+        <div className="gx-head-acts">
+          <button
+            type="button"
             onClick={handleTriggerEmailAlertsManual}
             disabled={sendingAlert}
-            className="btn"
-            style={{ 
-              background: '#222', 
-              color: '#f59e0b', 
-              border: '1px solid #f59e0b66', 
-              fontWeight: 'bold', 
-              padding: '10px 16px', 
-              borderRadius: '8px', 
-              fontSize: '0.85rem',
-              display: 'flex',
-              alignItems: 'center',
-              gap: '8px',
-              cursor: sendingAlert ? 'wait' : 'pointer'
-            }}
+            className="adm-btn-ghost"
             title="Checa e envia e-mail com as contas que vencem ou encerram em até 7 dias"
           >
-            {sendingAlert ? '📧 Enviando Alerta...' : `🔔 Notificar Vencimentos (${metricas.totalAlertas})`}
+            {GX.bell}
+            {sendingAlert ? 'Enviando alerta...' : `Notificar vencimentos (${metricas.totalAlertas})`}
           </button>
 
-          <button 
-            onClick={() => handleOpenModal(null)}
-            className="btn"
-            style={{ background: '#f59e0b', color: '#000', fontWeight: 'bold', padding: '10px 18px', borderRadius: '8px', fontSize: '0.88rem', boxShadow: '0 4px 14px rgba(245, 158, 11, 0.3)' }}
-          >
-            + Novo Gasto Fixo / Parcelamento
+          <button type="button" onClick={() => handleOpenModal(null)} className="adm-primary">
+            + Novo gasto fixo / parcelamento
           </button>
         </div>
       </div>
 
       {/* Alerta de 7 Dias em Destaque */}
       {metricas.totalAlertas > 0 && (
-        <div style={{ 
-          background: 'linear-gradient(90deg, rgba(245, 158, 11, 0.15) 0%, rgba(220, 39, 67, 0.15) 100%)', 
-          border: '1px solid #f59e0b88', 
-          padding: '14px 18px', 
-          borderRadius: '10px', 
-          marginBottom: '20px', 
-          display: 'flex', 
-          justifyContent: 'space-between', 
-          alignItems: 'center', 
-          flexWrap: 'wrap', 
-          gap: '10px' 
-        }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-            <span style={{ fontSize: '1.4rem' }}>🔔</span>
+        <div className="adm-card gx-alert">
+          <div className="gx-alert-txt">
+            <i className="adm-dot" data-st="alerta7dias" />
             <div>
-              <strong style={{ color: '#f59e0b', fontSize: '0.95rem' }}>
-                Atenção: {metricas.totalAlertas} conta(s) ou parcela(s) vencem nos próximos 7 dias!
-              </strong>
-              <span style={{ display: 'block', fontSize: '0.8rem', color: '#ccc' }}>
-                O sistema notifica os e-mails dos administradores para garantir o pagamento em dia.
-              </span>
+              <strong>Atenção: {metricas.totalAlertas} conta(s) ou parcela(s) vencem nos próximos 7 dias!</strong>
+              <span>O sistema notifica os e-mails dos administradores para garantir o pagamento em dia.</span>
             </div>
           </div>
-          <button 
-            onClick={() => setStatusFilter('alerta7dias')}
-            style={{ padding: '6px 14px', background: '#f59e0b', color: '#000', border: 'none', borderRadius: '6px', fontWeight: 'bold', fontSize: '0.8rem', cursor: 'pointer' }}
-          >
-            Filtrar Vencimentos de 7 Dias
+          <button type="button" className="adm-btn-ghost" onClick={() => setStatusFilter('alerta7dias')}>
+            Filtrar vencimentos de 7 dias
           </button>
         </div>
       )}
 
-      {/* Cards KPI de Resumo Sólido com Status Automáticos */}
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(210px, 1fr))', gap: '15px', marginBottom: '25px' }}>
-        <div style={{ background: '#16161a', border: '1px solid #2a2a35', padding: '18px', borderRadius: '12px', borderLeft: '4px solid #3b82f6' }}>
-          <span style={{ fontSize: '0.78rem', color: '#aaa', textTransform: 'uppercase', letterSpacing: '0.5px' }}>Total de Gastos (Geral)</span>
-          <h3 style={{ margin: '6px 0 0 0', fontSize: '1.7rem', color: '#3b82f6' }}>{formatCurrency(metricas.totalGeral)}</h3>
-          <span style={{ fontSize: '0.72rem', color: '#888' }}>{gastos.filter(g => !g.is_parent).length} ocorrência(s) programada(s)</span>
+      {/* Cartão de números: resumo com status automáticos */}
+      <div className="adm-stats gx-stats">
+        <div className="adm-stat">
+          <small>TOTAL DE GASTOS (GERAL)</small>
+          <strong className="gx-num">{formatCurrency(metricas.totalGeral)}</strong>
+          <span>{gastos.filter(g => !g.is_parent).length} ocorrência(s) programada(s)</span>
         </div>
-
-        <div style={{ background: '#16161a', border: '1px solid #2a2a35', padding: '18px', borderRadius: '12px', borderLeft: '4px solid #10b981' }}>
-          <span style={{ fontSize: '0.78rem', color: '#aaa', textTransform: 'uppercase', letterSpacing: '0.5px' }}>Total Quitado / Pago</span>
-          <h3 style={{ margin: '6px 0 0 0', fontSize: '1.7rem', color: '#10b981' }}>{formatCurrency(metricas.totalPago)}</h3>
-          <span style={{ fontSize: '0.72rem', color: '#888' }}>Contas quitadas e baixadas</span>
+        <div className="adm-stat">
+          <small>TOTAL QUITADO / PAGO</small>
+          <strong className="ok gx-num">{formatCurrency(metricas.totalPago)}</strong>
+          <span>Contas quitadas e baixadas</span>
         </div>
-
-        <div style={{ background: '#16161a', border: '1px solid #2a2a35', padding: '18px', borderRadius: '12px', borderLeft: '4px solid #f59e0b' }}>
-          <span style={{ fontSize: '0.78rem', color: '#aaa', textTransform: 'uppercase', letterSpacing: '0.5px' }}>Em Aberto (No Prazo)</span>
-          <h3 style={{ margin: '6px 0 0 0', fontSize: '1.7rem', color: '#f59e0b' }}>{formatCurrency(metricas.totalEmAberto)}</h3>
-          <span style={{ fontSize: '0.72rem', color: '#888' }}>A vencer futuramente</span>
+        <div className="adm-stat">
+          <small>EM ABERTO (NO PRAZO)</small>
+          <strong className="gx-num">{formatCurrency(metricas.totalEmAberto)}</strong>
+          <span>A vencer futuramente</span>
         </div>
-
-        <div style={{ background: '#16161a', border: '1px solid #2a2a35', padding: '18px', borderRadius: '12px', borderLeft: '4px solid #ef4444' }}>
-          <span style={{ fontSize: '0.78rem', color: '#aaa', textTransform: 'uppercase', letterSpacing: '0.5px' }}>Total Vencido</span>
-          <h3 style={{ margin: '6px 0 0 0', fontSize: '1.7rem', color: '#ef4444' }}>{formatCurrency(metricas.totalVencido)}</h3>
-          <span style={{ fontSize: '0.72rem', color: '#888' }}>Vencimento ultrapassado</span>
+        <div className="adm-stat">
+          <small>TOTAL VENCIDO</small>
+          <strong className="gx-num gx-bad">{formatCurrency(metricas.totalVencido)}</strong>
+          <span>Vencimento ultrapassado</span>
         </div>
       </div>
 
       {/* Barra de Filtros, Busca e Controles da Sanfona */}
-      <div style={{ background: '#16161a', padding: '15px 20px', borderRadius: '12px', border: '1px solid #2a2a35', marginBottom: '20px', display: 'flex', gap: '15px', flexWrap: 'wrap', alignItems: 'center' }}>
-        <div style={{ flex: 1, minWidth: '220px' }}>
-          <input 
-            type="text" 
-            placeholder="Pesquisar por nome, categoria ou anotação..."
-            value={search}
-            onChange={e => setSearch(e.target.value)}
-            style={inputStyle}
-          />
-        </div>
-
-        <div style={{ width: '220px' }}>
-          <select value={statusFilter} onChange={e => setStatusFilter(e.target.value)} style={inputStyle}>
-            <option value="todos">Todos os Status</option>
-            <option value="em_aberto">⏳ Em Aberto</option>
-            <option value="alerta7dias">🔔 Vencem em até 7 dias</option>
-            <option value="vencido">🔴 Vencidos</option>
-            <option value="pago">🟢 Pagos</option>
-          </select>
-        </div>
-
-        <div style={{ width: '220px' }}>
-          <select value={categoriaFilter} onChange={e => setCategoriaFilter(e.target.value)} style={inputStyle}>
-            <option value="todas">Todas as Categorias</option>
-            {CATEGORIAS.map((cat, i) => (
-              <option key={i} value={cat}>{cat}</option>
-            ))}
-          </select>
-        </div>
-
-        {allParentIds.length > 0 && (
-          <div style={{ display: 'flex', gap: '8px' }}>
-            <button
-              onClick={() => expandAllGroups(allParentIds)}
-              style={{ padding: '8px 12px', background: '#222', border: '1px solid #444', borderRadius: '6px', color: '#ddd', fontSize: '0.78rem', cursor: 'pointer' }}
-              title="Abre todas as sanfonas de parcelas"
-            >
-              ▼ Expandir Todas
-            </button>
-            <button
-              onClick={collapseAllGroups}
-              style={{ padding: '8px 12px', background: '#222', border: '1px solid #444', borderRadius: '6px', color: '#ddd', fontSize: '0.78rem', cursor: 'pointer' }}
-              title="Recolhe todas as sanfonas"
-            >
-              ▲ Recolher Todas
-            </button>
+      <div className="adm-card gx-filters">
+        <div className="gx-frow">
+          <div className="gx-f gx-grow">
+            <label htmlFor="gx-search">Pesquisar</label>
+            <input id="gx-search" className="gx-in" type="text" placeholder="Pesquisar por nome, categoria ou anotação..." value={search} onChange={e => setSearch(e.target.value)} />
           </div>
-        )}
+          <div className="gx-f gx-fcat">
+            <label htmlFor="gx-fcat">Categoria</label>
+            <select id="gx-fcat" className="gx-in" value={categoriaFilter} onChange={e => setCategoriaFilter(e.target.value)}>
+              <option value="todas">Todas as categorias</option>
+              {CATEGORIAS.map((cat, i) => (
+                <option key={i} value={cat}>{cat}</option>
+              ))}
+            </select>
+          </div>
+        </div>
+
+        <div className="adm-chips gx-chips">
+          <span className="adm-chips-label">Status</span>
+          {[
+            ['todos', 'Todos'],
+            ['em_aberto', 'Em aberto'],
+            ['alerta7dias', 'Vencem em até 7 dias'],
+            ['vencido', 'Vencidos'],
+            ['pago', 'Pagos']
+          ].map(([id, lbl]) => (
+            <button key={id} type="button" className={`adm-chip${statusFilter === id ? ' on' : ''}`} aria-pressed={statusFilter === id} onClick={() => setStatusFilter(id)}>
+              {lbl}
+            </button>
+          ))}
+          {allParentIds.length > 0 && (
+            <span className="gx-expand">
+              <button type="button" className="adm-btn-mini" onClick={() => expandAllGroups(allParentIds)} title="Abre todas as sanfonas de parcelas">Expandir todas</button>
+              <button type="button" className="adm-btn-mini" onClick={collapseAllGroups} title="Recolhe todas as sanfonas">Recolher todas</button>
+            </span>
+          )}
+        </div>
       </div>
 
       {/* Tabela de Gastos Fixos com Accordion das Parcelas */}
-      <div style={{ background: '#16161a', borderRadius: '12px', border: '1px solid #2a2a35', overflow: 'hidden' }}>
-        {loading ? (
-          <p style={{ color: '#aaa', textAlign: 'center', padding: '40px' }}>Carregando gastos fixos...</p>
-        ) : filteredData.length === 0 ? (
-          <div style={{ textAlign: 'center', padding: '50px 20px' }}>
-            <p style={{ fontSize: '2.5rem', margin: '0 0 10px 0' }}>📌</p>
-            <p style={{ color: '#fff', fontWeight: 'bold', fontSize: '1.1rem' }}>Nenhum gasto fixo localizado</p>
-            <p style={{ color: '#888', fontSize: '0.85rem' }}>Clique no botão "+ Novo Gasto Fixo / Parcelamento" acima para cadastrar contas.</p>
+      {loading ? (
+        <div className="adm-card"><div className="adm-empty"><span>Carregando gastos fixos...</span></div></div>
+      ) : filteredData.length === 0 ? (
+        <div className="adm-card">
+          <div className="adm-empty">
+            {GX.pin}
+            <strong className="gx-empty-t">Nenhum gasto fixo localizado</strong>
+            <span>Clique no botão "+ Novo gasto fixo / parcelamento" acima para cadastrar contas.</span>
           </div>
-        ) : (
-          <div style={{ overflowX: 'auto' }}>
-            <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', fontSize: '0.88rem' }}>
-              <thead>
-                <tr style={{ background: '#0f0f13', borderBottom: '2px solid #2a2a35', color: '#aaa' }}>
-                  <th style={{ padding: '14px 12px' }}>Descrição / Estrutura</th>
-                  <th style={{ padding: '14px 12px' }}>Vencimento</th>
-                  <th style={{ padding: '14px 12px' }}>Término / Parcelas</th>
-                  <th style={{ padding: '14px 12px' }}>Recorrência</th>
-                  <th style={{ padding: '14px 12px' }}>Valor</th>
-                  <th style={{ padding: '14px 12px' }}>Status</th>
-                  <th style={{ padding: '14px 12px', textAlign: 'right' }}>Ações</th>
-                </tr>
-              </thead>
-              <tbody>
-                {filteredData.map((entry) => {
-                  // =========================================================================
-                  // RENDERIZAÇÃO 1: PARCELA MÃE (AGRUPAMENTO COM SANFONA / ACCORDION)
-                  // =========================================================================
-                  if (entry.isGroup) {
-                    const { parent, children, totalParcelas, pagasCount, vencidasCount, valorTotal, valorPagoTotal, valorRestante, proximaPendente, statusGeral } = entry;
-                    const isExpanded = expandedParents.has(parent.id);
-                    const percentualPago = totalParcelas > 0 ? Math.round((pagasCount / totalParcelas) * 100) : 0;
+        </div>
+      ) : (
+        <div className="adm-tablewrap">
+          <table className="adm-table gx-table">
+            <thead>
+              <tr>
+                <th>Descrição / estrutura</th>
+                <th>Vencimento</th>
+                <th>Término / parcelas</th>
+                <th>Recorrência</th>
+                <th>Valor</th>
+                <th>Status</th>
+                <th className="gx-r">Ações</th>
+              </tr>
+            </thead>
+            <tbody>
+              {filteredData.map((entry) => {
+                // =========================================================================
+                // RENDERIZAÇÃO 1: PARCELA MÃE (AGRUPAMENTO COM SANFONA / ACCORDION)
+                // =========================================================================
+                if (entry.isGroup) {
+                  const { parent, children, totalParcelas, pagasCount, valorTotal, valorPagoTotal, proximaPendente, statusGeral } = entry;
+                  const isExpanded = expandedParents.has(parent.id);
+                  const percentualPago = totalParcelas > 0 ? Math.round((pagasCount / totalParcelas) * 100) : 0;
 
-                    return (
-                      <React.Fragment key={parent.id}>
-                        {/* Linha Mestre da Parcela Mãe */}
-                        <tr 
-                          style={{ 
-                            background: isExpanded ? 'rgba(245, 158, 11, 0.06)' : '#18181f',
-                            borderBottom: isExpanded ? 'none' : '1px solid #262633',
-                            borderLeft: '4px solid #f59e0b',
-                            transition: 'background 0.2s'
-                          }}
-                        >
-                          <td style={{ padding: '14px 12px' }}>
-                            <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                              <button
-                                onClick={() => toggleAccordion(parent.id)}
-                                style={{
-                                  background: isExpanded ? '#f59e0b' : '#272730',
-                                  color: isExpanded ? '#000' : '#f59e0b',
-                                  border: '1px solid #f59e0b66',
-                                  borderRadius: '6px',
-                                  padding: '4px 8px',
-                                  cursor: 'pointer',
-                                  fontSize: '0.8rem',
-                                  fontWeight: 'bold',
-                                  display: 'flex',
-                                  alignItems: 'center',
-                                  gap: '4px'
-                                }}
-                                title="Clique para descer e ver todas as parcelas deste gasto"
-                              >
-                                {isExpanded ? '▲ Recolher' : `▼ Ver ${children.length} Parcelas`}
-                              </button>
-                              
-                              <div>
-                                <strong style={{ color: '#fff', fontSize: '0.98rem' }}>
-                                  📁 {parent.descricao}
-                                </strong>
-                                <div style={{ display: 'flex', gap: '6px', alignItems: 'center', marginTop: '3px', flexWrap: 'wrap' }}>
-                                  <span style={{ fontSize: '0.72rem', color: '#f59e0b', background: '#f59e0b15', padding: '1px 6px', borderRadius: '4px', border: '1px solid #f59e0b33' }}>
-                                    {parent.categoria}
-                                  </span>
-                                  <span style={{ fontSize: '0.72rem', color: '#60a5fa', background: '#3b82f615', padding: '1px 6px', borderRadius: '4px', border: '1px solid #3b82f633' }}>
-                                    {pagasCount} de {totalParcelas} pagas ({percentualPago}%)
-                                  </span>
-                                </div>
-                              </div>
-                            </div>
-
-                            {parent.observacoes && (
-                              <span style={{ display: 'block', fontSize: '0.75rem', color: '#777', marginTop: '4px', fontStyle: 'italic', paddingLeft: '32px' }}>
-                                📝 {parent.observacoes}
-                              </span>
-                            )}
-                          </td>
-
-                          <td style={{ padding: '14px 12px', color: '#ccc' }}>
-                            {proximaPendente ? (
-                              <div>
-                                <span style={{ fontWeight: 'bold', color: '#f59e0b' }}>
-                                  📅 {formatDate(proximaPendente.data_vencimento)}
-                                </span>
-                                <span style={{ display: 'block', fontSize: '0.72rem', color: '#888' }}>
-                                  Próx: Parcela {proximaPendente.parcela_numero || '—'}/{totalParcelas}
-                                </span>
-                              </div>
-                            ) : (
-                              <span style={{ color: '#10b981', fontWeight: 'bold' }}>
-                                ✅ Todas Quitadas
-                              </span>
-                            )}
-                          </td>
-
-                          <td style={{ padding: '14px 12px', color: '#888' }}>
-                            <div>
-                              <span>{formatDate(parent.data_final || children[children.length - 1]?.data_vencimento)}</span>
-                              <span style={{ display: 'block', fontSize: '0.72rem', color: '#aaa' }}>
-                                Total: {totalParcelas} parcelas
-                              </span>
-                            </div>
-                          </td>
-
-                          <td style={{ padding: '14px 12px' }}>
-                            <span style={{ background: '#3b82f615', color: '#60a5fa', border: '1px solid #3b82f633', padding: '3px 8px', borderRadius: '6px', fontSize: '0.75rem', fontWeight: 'bold' }}>
-                              🔄 {RECORRENCIAS.find(r => r.id === parent.recorrencia)?.label || parent.recorrencia}
-                            </span>
-                          </td>
-
-                          <td style={{ padding: '14px 12px' }}>
-                            <strong style={{ color: '#fff', fontSize: '1rem', display: 'block' }}>
-                              {formatCurrency(valorTotal)}
-                            </strong>
-                            <span style={{ display: 'block', fontSize: '0.72rem', color: '#888' }}>
-                              {formatCurrency(parent.valor)}/mês
-                            </span>
-                          </td>
-
-                          <td style={{ padding: '14px 12px' }}>
-                            <span 
-                              style={{ 
-                                background: statusGeral.bg, 
-                                color: statusGeral.color, 
-                                border: `1px solid ${statusGeral.border}`, 
-                                padding: '4px 10px', 
-                                borderRadius: '6px', 
-                                fontSize: '0.78rem', 
-                                fontWeight: 'bold', 
-                                display: 'inline-block' 
-                              }}
+                  return (
+                    <React.Fragment key={parent.id}>
+                      {/* Linha Mestre da Parcela Mãe */}
+                      <tr className={`gx-group${isExpanded ? ' open' : ''}`}>
+                        <td>
+                          <div className="gx-name">
+                            <button
+                              type="button"
+                              className="adm-btn-mini"
+                              onClick={() => toggleAccordion(parent.id)}
+                              aria-expanded={isExpanded}
+                              title="Clique para descer e ver todas as parcelas deste gasto"
                             >
-                              {statusGeral.label}
-                            </span>
-                          </td>
-
-                          <td style={{ padding: '14px 12px', textAlign: 'right' }}>
-                            <div style={{ display: 'flex', gap: '6px', justifyContent: 'flex-end', alignItems: 'center' }}>
-                              <button
-                                onClick={() => toggleAccordion(parent.id)}
-                                style={{
-                                  padding: '6px 10px',
-                                  background: '#222',
-                                  border: '1px solid #444',
-                                  borderRadius: '6px',
-                                  color: '#fff',
-                                  fontSize: '0.78rem',
-                                  cursor: 'pointer'
-                                }}
-                                title="Abrir / fechar lista de parcelas"
-                              >
-                                {isExpanded ? '▲' : '▼'}
-                              </button>
-
-                              <button
-                                onClick={() => handleOpenModal(parent)}
-                                style={{ padding: '6px 10px', background: '#f59e0b', border: 'none', borderRadius: '6px', cursor: 'pointer', color: '#000', fontWeight: 'bold', fontSize: '0.78rem' }}
-                                title="Editar Grupo de Parcelas"
-                              >
-                                ✏️
-                              </button>
-
-                              <button
-                                onClick={() => handleDeleteGasto(parent)}
-                                style={{ padding: '6px 10px', background: '#ef444420', border: '1px solid #ef4444', borderRadius: '6px', cursor: 'pointer', color: '#ef4444', fontWeight: 'bold', fontSize: '0.78rem' }}
-                                title="Excluir Parcela Mãe e todas as parcelas vinculadas"
-                              >
-                                🗑️
-                              </button>
+                              {isExpanded ? 'Recolher' : `Ver ${children.length} parcelas`}
+                            </button>
+                            <div>
+                              <div className="adm-name">{parent.descricao}</div>
+                              <div className="adm-meta">
+                                <span className="adm-pill adm-pill-sm">{parent.categoria}</span>
+                                <span>{pagasCount} de {totalParcelas} pagas ({percentualPago}%)</span>
+                              </div>
                             </div>
-                          </td>
-                        </tr>
+                          </div>
+                          {parent.observacoes && <div className="gx-obs">{parent.observacoes}</div>}
+                        </td>
 
-                        {/* DESDOBRAMENTO EM SANFONA: SUB-TABELA COM TODAS AS PARCELAS FILHAS */}
-                        {isExpanded && (
-                          <tr style={{ background: '#0e0e13', borderBottom: '2px solid #2a2a35' }}>
-                            <td colSpan={7} style={{ padding: '0 0 16px 0' }}>
-                              <div style={{
-                                margin: '0 12px 0 24px',
-                                background: '#121217',
-                                border: '1px solid #2a2a35',
-                                borderRadius: '10px',
-                                overflow: 'hidden',
-                                boxShadow: 'inset 0 2px 8px rgba(0,0,0,0.5)'
-                              }}>
-                                {/* Header do Accordion com Barra de Progresso */}
-                                <div style={{
-                                  padding: '12px 16px',
-                                  background: '#16161e',
-                                  borderBottom: '1px solid #262633',
-                                  display: 'flex',
-                                  justifyContent: 'space-between',
-                                  alignItems: 'center',
-                                  flexWrap: 'wrap',
-                                  gap: '10px'
-                                }}>
-                                  <div>
-                                    <span style={{ color: '#f59e0b', fontWeight: 'bold', fontSize: '0.9rem' }}>
-                                      📂 Parcelas Individuais de "{parent.descricao}"
-                                    </span>
-                                    <span style={{ color: '#888', fontSize: '0.75rem', display: 'block', marginTop: '2px' }}>
-                                      {children.length} parcela(s) programada(s) • Quitado: {formatCurrency(valorPagoTotal)} de {formatCurrency(valorTotal)}
-                                    </span>
-                                  </div>
+                        <td>
+                          {proximaPendente ? (
+                            <div>
+                              <span className="gx-num gx-strong">{formatDate(proximaPendente.data_vencimento)}</span>
+                              <div className="adm-small">Próx: parcela {proximaPendente.parcela_numero || '—'}/{totalParcelas}</div>
+                            </div>
+                          ) : (
+                            <span className="gx-okt">Todas quitadas</span>
+                          )}
+                        </td>
 
-                                  <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
-                                    <div style={{ width: '150px', background: '#222', borderRadius: '10px', height: '8px', overflow: 'hidden' }}>
-                                      <div style={{ width: `${percentualPago}%`, background: '#10b981', height: '100%', transition: 'width 0.3s' }} />
-                                    </div>
-                                    <span style={{ fontSize: '0.8rem', color: '#10b981', fontWeight: 'bold' }}>{percentualPago}% pago</span>
-                                  </div>
+                        <td>
+                          <span className="gx-num">{formatDate(parent.data_final || children[children.length - 1]?.data_vencimento)}</span>
+                          <div className="adm-small">Total: {totalParcelas} parcelas</div>
+                        </td>
+
+                        <td>
+                          <span className="adm-pill adm-pill-sm">{RECORRENCIAS.find(r => r.id === parent.recorrencia)?.label || parent.recorrencia}</span>
+                        </td>
+
+                        <td>
+                          <strong className="gx-num gx-val">{formatCurrency(valorTotal)}</strong>
+                          <div className="adm-small gx-num">{formatCurrency(parent.valor)}/mês</div>
+                        </td>
+
+                        <td>
+                          <span className="adm-pill" data-st={statusGeral.code}><i className="adm-dot" data-st={statusGeral.code} />{plain(statusGeral.label)}</span>
+                        </td>
+
+                        <td className="gx-r">
+                          <div className="adm-acts gx-acts">
+                            <button type="button" className="adm-ico" onClick={() => toggleAccordion(parent.id)} aria-expanded={isExpanded} title="Abrir / fechar lista de parcelas" aria-label="Abrir ou fechar lista de parcelas">
+                              {isExpanded ? GX.up : GX.down}
+                            </button>
+                            <button type="button" className="adm-ico" onClick={() => handleOpenModal(parent)} title="Editar Grupo de Parcelas" aria-label="Editar grupo de parcelas">{GX.edit}</button>
+                            <button type="button" className="adm-ico adm-ico-del" onClick={() => handleDeleteGasto(parent)} title="Excluir Parcela Mãe e todas as parcelas vinculadas" aria-label="Excluir parcela mãe e todas as parcelas vinculadas">{GX.trash}</button>
+                          </div>
+                        </td>
+                      </tr>
+
+                      {/* DESDOBRAMENTO EM SANFONA: SUB-TABELA COM TODAS AS PARCELAS FILHAS */}
+                      {isExpanded && (
+                        <tr className="gx-sub-row">
+                          <td colSpan={7}>
+                            <div className="gx-subcard">
+                              {/* Header do Accordion com Barra de Progresso */}
+                              <div className="gx-subhead">
+                                <div>
+                                  <strong>Parcelas individuais de "{parent.descricao}"</strong>
+                                  <span className="adm-small">
+                                    {children.length} parcela(s) programada(s) • Quitado: {formatCurrency(valorPagoTotal)} de {formatCurrency(valorTotal)}
+                                  </span>
                                 </div>
+                                <div className="gx-prog">
+                                  <div className="gx-bar"><div style={{ width: `${percentualPago}%` }} /></div>
+                                  <span className="gx-num">{percentualPago}% pago</span>
+                                </div>
+                              </div>
 
-                                {/* Listagem das Parcelas Filhas */}
-                                <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.82rem' }}>
+                              {/* Listagem das Parcelas Filhas */}
+                              <div className="gx-subscroll">
+                                <table className="adm-table gx-subtable">
                                   <thead>
-                                    <tr style={{ background: '#0a0a0d', borderBottom: '1px solid #222', color: '#888' }}>
-                                      <th style={{ padding: '10px 14px' }}>Nº Parcela</th>
-                                      <th style={{ padding: '10px 14px' }}>Vencimento</th>
-                                      <th style={{ padding: '10px 14px' }}>Valor</th>
-                                      <th style={{ padding: '10px 14px' }}>Status da Parcela</th>
-                                      <th style={{ padding: '10px 14px' }}>Pagamento / Destino</th>
-                                      <th style={{ padding: '10px 14px', textAlign: 'right' }}>Ações da Parcela</th>
+                                    <tr>
+                                      <th>Nº parcela</th>
+                                      <th>Vencimento</th>
+                                      <th>Valor</th>
+                                      <th>Status da parcela</th>
+                                      <th>Pagamento / destino</th>
+                                      <th className="gx-r">Ações da parcela</th>
                                     </tr>
                                   </thead>
                                   <tbody>
@@ -1362,90 +1426,38 @@ export default function GastosFixos() {
                                       const valExib = isPago && child.valor_pago_real !== undefined && child.valor_pago_real !== null ? child.valor_pago_real : child.valor;
 
                                       return (
-                                        <tr key={child.id} style={{ borderBottom: idx === children.length - 1 ? 'none' : '1px solid #1a1a22', background: isPago ? '#10b98108' : 'transparent' }}>
-                                          <td style={{ padding: '10px 14px', color: '#fff' }}>
-                                            <strong style={{ color: '#f59e0b' }}>
-                                              Parcela {child.parcela_numero || (idx + 1)} de {totalParcelas}
-                                            </strong>
-                                            {child.observacoes && (
-                                              <span style={{ display: 'block', fontSize: '0.72rem', color: '#777', fontStyle: 'italic' }}>
-                                                {child.observacoes}
-                                              </span>
-                                            )}
+                                        <tr key={child.id}>
+                                          <td>
+                                            <strong className="gx-strong">Parcela {child.parcela_numero || (idx + 1)} de {totalParcelas}</strong>
+                                            {child.observacoes && <div className="gx-obs">{child.observacoes}</div>}
                                           </td>
-
-                                          <td style={{ padding: '10px 14px', color: '#ccc' }}>
-                                            📅 {formatDate(child.data_vencimento)}
+                                          <td className="gx-num">{formatDate(child.data_vencimento)}</td>
+                                          <td className={`gx-num gx-val${isPago ? ' gx-okt' : ''}`}>{formatCurrency(valExib)}</td>
+                                          <td>
+                                            <span className="adm-pill" data-st={compChild.code}><i className="adm-dot" data-st={compChild.code} />{plain(compChild.label)}</span>
                                           </td>
-
-                                          <td style={{ padding: '10px 14px', fontWeight: 'bold', color: isPago ? '#10b981' : '#f59e0b' }}>
-                                            {formatCurrency(valExib)}
-                                          </td>
-
-                                          <td style={{ padding: '10px 14px' }}>
-                                            <span style={{
-                                              background: compChild.bg,
-                                              color: compChild.color,
-                                              border: `1px solid ${compChild.border}`,
-                                              padding: '3px 8px',
-                                              borderRadius: '5px',
-                                              fontSize: '0.75rem',
-                                              fontWeight: 'bold',
-                                              display: 'inline-block'
-                                            }}>
-                                              {compChild.label}
-                                            </span>
-                                          </td>
-
-                                          <td style={{ padding: '10px 14px', color: '#aaa', fontSize: '0.75rem' }}>
+                                          <td className="adm-small">
                                             {isPago ? (
                                               <div>
-                                                <span style={{ color: '#10b981', display: 'block' }}>
-                                                  Pago em: {formatDate(child.data_pagamento || hojeStr)}
-                                                </span>
-                                                <span>
-                                                  {child.metodo_pagamento || 'PIX'} • {child.conta_destino || 'KAIRÓS'}
-                                                </span>
+                                                <span className="gx-okt gx-num">Pago em: {formatDate(child.data_pagamento || hojeStr)}</span>
+                                                <div>{child.metodo_pagamento || 'PIX'} • {child.conta_destino || 'KAIRÓS'}</div>
                                               </div>
                                             ) : (
-                                              <span style={{ color: '#666' }}>Aguardando baixa</span>
+                                              <span>Aguardando baixa</span>
                                             )}
                                           </td>
-
-                                          <td style={{ padding: '10px 14px', textAlign: 'right' }}>
-                                            <div style={{ display: 'flex', gap: '6px', justifyContent: 'flex-end', alignItems: 'center' }}>
+                                          <td className="gx-r">
+                                            <div className="adm-acts gx-acts">
                                               <button
+                                                type="button"
+                                                className="adm-btn-mini"
                                                 onClick={() => handleToggleStatusQuick(child)}
-                                                style={{
-                                                  padding: '5px 10px',
-                                                  background: isPago ? '#262626' : '#10b981',
-                                                  color: isPago ? '#aaa' : '#000',
-                                                  border: 'none',
-                                                  borderRadius: '5px',
-                                                  cursor: 'pointer',
-                                                  fontWeight: 'bold',
-                                                  fontSize: '0.75rem'
-                                                }}
                                                 title={isPago ? 'Reabrir pendência desta parcela' : 'Dar baixa nesta parcela (lança saída no Caixa)'}
                                               >
-                                                {isPago ? '↩️ Reabrir' : '✅ Pagar'}
+                                                {isPago ? 'Reabrir' : 'Pagar'}
                                               </button>
-
-                                              <button
-                                                onClick={() => handleOpenModal(child)}
-                                                style={{ padding: '5px 8px', background: '#333', border: 'none', borderRadius: '5px', color: '#fff', cursor: 'pointer', fontSize: '0.75rem' }}
-                                                title="Editar data ou valor desta parcela específica"
-                                              >
-                                                ✏️
-                                              </button>
-
-                                              <button
-                                                onClick={() => handleDeleteGasto(child)}
-                                                style={{ padding: '5px 8px', background: '#ef444415', border: '1px solid #ef444444', borderRadius: '5px', color: '#ef4444', cursor: 'pointer', fontSize: '0.75rem' }}
-                                                title="Excluir apenas esta parcela"
-                                              >
-                                                🗑️
-                                              </button>
+                                              <button type="button" className="adm-ico" onClick={() => handleOpenModal(child)} title="Editar data ou valor desta parcela específica" aria-label="Editar esta parcela">{GX.edit}</button>
+                                              <button type="button" className="adm-ico adm-ico-del" onClick={() => handleDeleteGasto(child)} title="Excluir apenas esta parcela" aria-label="Excluir esta parcela">{GX.trash}</button>
                                             </div>
                                           </td>
                                         </tr>
@@ -1454,502 +1466,109 @@ export default function GastosFixos() {
                                   </tbody>
                                 </table>
                               </div>
-                            </td>
-                          </tr>
-                        )}
-                      </React.Fragment>
-                    );
-                  }
-
-                  // =========================================================================
-                  // RENDERIZAÇÃO 2: GASTO FIXO SIMPLES / STANDALONE (SEM PARCELAMENTO)
-                  // =========================================================================
-                  const item = entry.item;
-                  const compStatus = getComputedStatus(item);
-                  const valorExibicao = item.status === 'pago' && item.valor_pago_real !== undefined && item.valor_pago_real !== null ? item.valor_pago_real : item.valor;
-                  const diffFinal = item.data_final ? getDaysDiff(item.data_final) : null;
-                  const isFinalAlerta = diffFinal !== null && diffFinal >= 0 && diffFinal <= 7;
-
-                  return (
-                    <tr key={item.id} style={{ borderBottom: '1px solid #22222a' }}>
-                      <td style={{ padding: '14px 12px' }}>
-                        <strong style={{ color: '#fff', fontSize: '0.95rem', display: 'block' }}>{item.descricao}</strong>
-                        <span style={{ fontSize: '0.75rem', color: '#f59e0b', background: '#f59e0b10', padding: '2px 6px', borderRadius: '4px', border: '1px solid #f59e0b33', marginTop: '3px', display: 'inline-block' }}>
-                          {item.categoria}
-                        </span>
-                        {item.observacoes && (
-                          <span style={{ display: 'block', fontSize: '0.75rem', color: '#777', marginTop: '3px', fontStyle: 'italic' }}>
-                            📝 {item.observacoes}
-                          </span>
-                        )}
-                      </td>
-
-                      <td style={{ padding: '14px 12px', color: '#ccc', fontWeight: '500' }}>
-                        📅 {formatDate(item.data_vencimento)}
-                      </td>
-
-                      <td style={{ padding: '14px 12px', color: '#888' }}>
-                        {item.data_final ? (
-                          <div>
-                            <span>{formatDate(item.data_final)}</span>
-                            {isFinalAlerta && (
-                              <span style={{ display: 'block', fontSize: '0.72rem', color: '#8b5cf6', fontWeight: 'bold' }}>
-                                ⚠️ Encerra em {diffFinal === 0 ? 'HOJE' : `${diffFinal}d`}
-                              </span>
-                            )}
-                          </div>
-                        ) : '∞ Contínuo'}
-                      </td>
-
-                      <td style={{ padding: '14px 12px' }}>
-                        <span style={{ background: '#3b82f615', color: '#60a5fa', border: '1px solid #3b82f633', padding: '3px 8px', borderRadius: '6px', fontSize: '0.75rem', fontWeight: 'bold' }}>
-                          🔄 {RECORRENCIAS.find(r => r.id === item.recorrencia)?.label || item.recorrencia}
-                        </span>
-                      </td>
-
-                      <td style={{ padding: '14px 12px', fontWeight: 'bold', color: item.status === 'pago' ? '#10b981' : '#f59e0b', fontSize: '1rem' }}>
-                        {formatCurrency(valorExibicao)}
-                        {item.status === 'pago' && item.valor_pago_real !== undefined && item.valor_pago_real !== item.valor && (
-                          <span style={{ display: 'block', fontSize: '0.7rem', color: '#888', fontWeight: 'normal' }}>
-                            Estimado era: {formatCurrency(item.valor)}
-                          </span>
-                        )}
-                      </td>
-
-                      <td style={{ padding: '14px 12px' }}>
-                        <span 
-                          title={compStatus.title}
-                          style={{ 
-                            background: compStatus.bg, 
-                            color: compStatus.color, 
-                            border: `1px solid ${compStatus.border}`, 
-                            padding: '4px 10px', 
-                            borderRadius: '6px', 
-                            fontSize: '0.78rem', 
-                            fontWeight: 'bold', 
-                            display: 'inline-block' 
-                          }}
-                        >
-                          {compStatus.label}
-                        </span>
-                        {item.status === 'pago' && item.data_pagamento && (
-                          <span style={{ display: 'block', fontSize: '0.72rem', color: '#888', marginTop: '3px' }}>
-                            Pago em: {formatDate(item.data_pagamento)}
-                          </span>
-                        )}
-                      </td>
-
-                      <td style={{ padding: '14px 12px', textAlign: 'right' }}>
-                        <div style={{ display: 'flex', gap: '8px', justifyContent: 'flex-end', alignItems: 'center' }}>
-                          <button
-                            onClick={() => handleToggleStatusQuick(item)}
-                            style={{
-                              padding: '6px 12px',
-                              background: item.status === 'pago' ? '#333' : '#10b981',
-                              color: item.status === 'pago' ? '#aaa' : '#000',
-                              border: 'none', borderRadius: '6px', cursor: 'pointer', fontWeight: 'bold', fontSize: '0.78rem'
-                            }}
-                            title={item.status === 'pago' ? 'Reabrir pendência (Em Aberto)' : 'Marcar como Pago e confirmar valor real'}
-                          >
-                            {item.status === 'pago' ? '↩️ Reabrir' : '✅ Pagar'}
-                          </button>
-
-                          <button
-                            onClick={() => handleOpenModal(item)}
-                            style={{ padding: '6px 10px', background: '#f59e0b', border: 'none', borderRadius: '6px', cursor: 'pointer', color: '#000', fontWeight: 'bold', fontSize: '0.78rem' }}
-                            title="Editar Gasto Fixo"
-                          >
-                            ✏️
-                          </button>
-
-                          <button
-                            onClick={() => handleDeleteGasto(item)}
-                            style={{ padding: '6px 10px', background: '#ef444420', border: '1px solid #ef4444', borderRadius: '6px', cursor: 'pointer', color: '#ef4444', fontWeight: 'bold', fontSize: '0.78rem' }}
-                            title="Excluir Gasto Fixo"
-                          >
-                            🗑️
-                          </button>
-                        </div>
-                      </td>
-                    </tr>
+                            </div>
+                          </td>
+                        </tr>
+                      )}
+                    </React.Fragment>
                   );
-                })}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </div>
+                }
 
-      {/* Modal de Cadastro / Edição de Gasto Fixo / Parcelamento */}
-      {showModal && (
-        <div style={{
-          position: 'fixed', top: 0, left: 0, right: 0, bottom: 0,
-          background: 'rgba(0,0,0,0.85)', backdropFilter: 'blur(6px)',
-          display: 'flex', justifyContent: 'center', alignItems: 'center',
-          zIndex: 9999, padding: '20px'
-        }}>
-          <div style={{
-            maxWidth: '680px', width: '100%', background: '#121216',
-            border: '1px solid #333', borderRadius: '16px', padding: '25px', color: '#fff',
-            maxHeight: '90vh', overflowY: 'auto'
-          }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '20px', borderBottom: '1px solid #222', paddingBottom: '12px' }}>
-              <h3 style={{ margin: 0, color: '#f59e0b', fontSize: '1.2rem' }}>
-                {editingGasto ? '✏️ Editar Gasto' : '📌 Cadastrar Novo Gasto / Parcelamento'}
-              </h3>
-              <button onClick={() => setShowModal(false)} style={{ background: 'transparent', color: '#ef4444', border: 'none', fontSize: '1.3rem', cursor: 'pointer' }}>
-                ✕
-              </button>
-            </div>
+                // =========================================================================
+                // RENDERIZAÇÃO 2: GASTO FIXO SIMPLES / STANDALONE (SEM PARCELAMENTO)
+                // =========================================================================
+                const item = entry.item;
+                const compStatus = getComputedStatus(item);
+                const valorExibicao = item.status === 'pago' && item.valor_pago_real !== undefined && item.valor_pago_real !== null ? item.valor_pago_real : item.valor;
+                const diffFinal = item.data_final ? getDaysDiff(item.data_final) : null;
+                const isFinalAlerta = diffFinal !== null && diffFinal >= 0 && diffFinal <= 7;
 
-            <form onSubmit={handleSaveGasto}>
-              {/* Seletor de Tipo de Gasto: Simples vs Parcelado */}
-              {!editingGasto && (
-                <div style={{ marginBottom: '18px', background: '#1c1c24', padding: '12px', borderRadius: '10px', border: '1px solid #333' }}>
-                  <label style={{ fontSize: '0.82rem', color: '#aaa', display: 'block', marginBottom: '8px', fontWeight: 'bold' }}>
-                    Tipo de Lançamento:
-                  </label>
-                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px' }}>
-                    <button
-                      type="button"
-                      onClick={() => setTipoCadastro('simples')}
-                      style={{
-                        padding: '10px',
-                        borderRadius: '8px',
-                        border: tipoCadastro === 'simples' ? '2px solid #3b82f6' : '1px solid #444',
-                        background: tipoCadastro === 'simples' ? '#3b82f620' : '#141418',
-                        color: tipoCadastro === 'simples' ? '#60a5fa' : '#aaa',
-                        fontWeight: 'bold',
-                        cursor: 'pointer',
-                        fontSize: '0.82rem'
-                      }}
-                    >
-                      🔄 Gasto Recorrente Contínuo
-                      <span style={{ display: 'block', fontSize: '0.72rem', fontWeight: 'normal', marginTop: '2px', color: '#888' }}>
-                        (Ex: Aluguel, Energia, Internet)
-                      </span>
-                    </button>
+                return (
+                  <tr key={item.id}>
+                    <td>
+                      <div className="adm-name">{item.descricao}</div>
+                      <div className="adm-meta"><span className="adm-pill adm-pill-sm">{item.categoria}</span></div>
+                      {item.observacoes && <div className="gx-obs">{item.observacoes}</div>}
+                    </td>
 
-                    <button
-                      type="button"
-                      onClick={() => setTipoCadastro('parcelado')}
-                      style={{
-                        padding: '10px',
-                        borderRadius: '8px',
-                        border: tipoCadastro === 'parcelado' ? '2px solid #f59e0b' : '1px solid #444',
-                        background: tipoCadastro === 'parcelado' ? '#f59e0b20' : '#141418',
-                        color: tipoCadastro === 'parcelado' ? '#f59e0b' : '#aaa',
-                        fontWeight: 'bold',
-                        cursor: 'pointer',
-                        fontSize: '0.82rem'
-                      }}
-                    >
-                      📁 Parcelamento / Parcela Mãe
-                      <span style={{ display: 'block', fontSize: '0.72rem', fontWeight: 'normal', marginTop: '2px', color: '#888' }}>
-                        (Ex: Equipamento em 3x ou até Mês 12)
-                      </span>
-                    </button>
-                  </div>
-                </div>
-              )}
+                    <td className="gx-num gx-strong">{formatDate(item.data_vencimento)}</td>
 
-              <div style={{ marginBottom: '15px' }}>
-                <label style={{ fontSize: '0.8rem', color: '#aaa' }}>Descrição da Despesa / Nome da Conta *</label>
-                <input 
-                  type="text" 
-                  placeholder="Ex: Financiamento Elevador, Aluguel do Galpão, Seguro Oficina" 
-                  value={descricao} 
-                  onChange={e => setDescricao(e.target.value)} 
-                  style={inputStyle} 
-                  required 
-                />
-              </div>
+                    <td>
+                      {item.data_final ? (
+                        <div>
+                          <span className="gx-num">{formatDate(item.data_final)}</span>
+                          {isFinalAlerta && (
+                            <div className="adm-small gx-warn">Encerra em {diffFinal === 0 ? 'HOJE' : `${diffFinal}d`}</div>
+                          )}
+                        </div>
+                      ) : <span className="gx-mut">Contínuo</span>}
+                    </td>
 
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '15px', marginBottom: '15px' }}>
-                <div>
-                  <label style={{ fontSize: '0.8rem', color: '#aaa' }}>Categoria do Gasto</label>
-                  <select value={categoria} onChange={e => setCategoria(e.target.value)} style={inputStyle}>
-                    {CATEGORIAS.map((cat, i) => (
-                      <option key={i} value={cat}>{cat}</option>
-                    ))}
-                  </select>
-                </div>
+                    <td>
+                      <span className="adm-pill adm-pill-sm">{RECORRENCIAS.find(r => r.id === item.recorrencia)?.label || item.recorrencia}</span>
+                    </td>
 
-                <div>
-                  <label style={{ fontSize: '0.8rem', color: '#aaa' }}>
-                    {tipoCadastro === 'parcelado' ? 'Valor de Cada Parcela (R$) *' : 'Valor Estimado ou Fixo (R$) *'}
-                  </label>
-                  <input 
-                    type="number" step="0.01" 
-                    placeholder="0.00" 
-                    value={valor} 
-                    onChange={e => setValor(e.target.value)} 
-                    style={{ ...inputStyle, color: '#10b981', fontWeight: 'bold' }} 
-                    required
-                  />
-                </div>
-              </div>
+                    <td>
+                      <strong className={`gx-num gx-val${item.status === 'pago' ? ' gx-okt' : ''}`}>{formatCurrency(valorExibicao)}</strong>
+                      {item.status === 'pago' && item.valor_pago_real !== undefined && item.valor_pago_real !== item.valor && (
+                        <div className="adm-small gx-num">Estimado era: {formatCurrency(item.valor)}</div>
+                      )}
+                    </td>
 
-              {/* Se for Parcelamento: opções de definição de término (Data Final ou Qtd Parcelas) */}
-              {tipoCadastro === 'parcelado' && !editingGasto && (
-                <div style={{ background: '#17171e', padding: '14px', borderRadius: '10px', border: '1px solid #f59e0b44', marginBottom: '15px' }}>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '10px' }}>
-                    <label style={{ fontSize: '0.82rem', color: '#f59e0b', fontWeight: 'bold' }}>
-                      Definição do Parcelamento:
-                    </label>
-                    <div style={{ display: 'flex', gap: '10px' }}>
-                      <label style={{ fontSize: '0.78rem', color: '#fff', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '4px' }}>
-                        <input
-                          type="radio"
-                          name="modoParcelas"
-                          checked={modoParcelas === 'data_final'}
-                          onChange={() => setModoParcelas('data_final')}
-                        />
-                        Até Data Final (Ex: Mês 12)
-                      </label>
-                      <label style={{ fontSize: '0.78rem', color: '#fff', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '4px' }}>
-                        <input
-                          type="radio"
-                          name="modoParcelas"
-                          checked={modoParcelas === 'qtd_parcelas'}
-                          onChange={() => setModoParcelas('qtd_parcelas')}
-                        />
-                        Por Quantidade de Parcelas (Ex: 12x)
-                      </label>
-                    </div>
-                  </div>
+                    <td>
+                      <span className="adm-pill" data-st={compStatus.code} title={compStatus.title}><i className="adm-dot" data-st={compStatus.code} />{plain(compStatus.label)}</span>
+                      {item.status === 'pago' && item.data_pagamento && (
+                        <div className="adm-small gx-num">Pago em: {formatDate(item.data_pagamento)}</div>
+                      )}
+                    </td>
 
-                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '15px' }}>
-                    <div>
-                      <label style={{ fontSize: '0.8rem', color: '#aaa' }}>Data da 1ª Parcela (Início) *</label>
-                      <input 
-                        type="date" 
-                        value={dataVencimento} 
-                        onChange={e => setDataVencimento(e.target.value)} 
-                        style={inputStyle} 
-                        required 
-                      />
-                    </div>
-
-                    {modoParcelas === 'data_final' ? (
-                      <div>
-                        <label style={{ fontSize: '0.8rem', color: '#aaa' }}>Data Final Limite (Última Parcela) *</label>
-                        <input 
-                          type="date" 
-                          value={dataFinal} 
-                          onChange={e => setDataFinal(e.target.value)} 
-                          style={inputStyle} 
-                          required 
-                        />
+                    <td className="gx-r">
+                      <div className="adm-acts gx-acts">
+                        <button
+                          type="button"
+                          className="adm-btn-mini"
+                          onClick={() => handleToggleStatusQuick(item)}
+                          title={item.status === 'pago' ? 'Reabrir pendência (Em Aberto)' : 'Marcar como Pago e confirmar valor real'}
+                        >
+                          {item.status === 'pago' ? 'Reabrir' : 'Pagar'}
+                        </button>
+                        <button type="button" className="adm-ico" onClick={() => handleOpenModal(item)} title="Editar Gasto Fixo" aria-label="Editar gasto fixo">{GX.edit}</button>
+                        <button type="button" className="adm-ico adm-ico-del" onClick={() => handleDeleteGasto(item)} title="Excluir Gasto Fixo" aria-label="Excluir gasto fixo">{GX.trash}</button>
                       </div>
-                    ) : (
-                      <div>
-                        <label style={{ fontSize: '0.8rem', color: '#aaa' }}>Quantidade de Parcelas *</label>
-                        <input 
-                          type="number" 
-                          min="2" max="120"
-                          value={qtdParcelas} 
-                          onChange={e => setQtdParcelas(e.target.value)} 
-                          style={inputStyle} 
-                          required 
-                        />
-                      </div>
-                    )}
-                  </div>
-
-                  {/* Prévia dinâmica das parcelas */}
-                  {datasPrevia.length > 0 && (
-                    <div style={{ marginTop: '12px', background: '#0a0a0d', padding: '10px', borderRadius: '8px', border: '1px solid #333' }}>
-                      <span style={{ fontSize: '0.8rem', color: '#10b981', fontWeight: 'bold', display: 'block', marginBottom: '6px' }}>
-                        📁 Prévia: Serão criadas {datasPrevia.length} parcelas sob a Parcela Mãe (Total: {formatCurrency((parseFloat(valor) || 0) * datasPrevia.length)}):
-                      </span>
-                      <div style={{ maxHeight: '100px', overflowY: 'auto', fontSize: '0.75rem', color: '#ccc', display: 'flex', flexDirection: 'column', gap: '3px' }}>
-                        {datasPrevia.map((dt, i) => (
-                          <div key={i} style={{ display: 'flex', justifyContent: 'space-between', padding: '2px 4px', borderBottom: '1px dashed #222' }}>
-                            <span>• Parcela {i + 1} de {datasPrevia.length}:</span>
-                            <span style={{ color: '#f59e0b' }}>{formatDate(dt)}</span>
-                            <span style={{ color: '#10b981' }}>{formatCurrency(parseFloat(valor) || 0)}</span>
-                          </div>
-                        ))}
-                      </div>
-                    </div>
-                  )}
-                </div>
-              )}
-
-              {/* Se for Gasto Simples: campos normais */}
-              {(tipoCadastro === 'simples' || editingGasto) && (
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '15px', marginBottom: '15px' }}>
-                  <div>
-                    <label style={{ fontSize: '0.8rem', color: '#aaa' }}>Data de Vencimento *</label>
-                    <input 
-                      type="date" 
-                      value={dataVencimento} 
-                      onChange={e => setDataVencimento(e.target.value)} 
-                      style={inputStyle} 
-                      required 
-                    />
-                  </div>
-
-                  <div>
-                    <label style={{ fontSize: '0.8rem', color: '#aaa' }}>Data Final de Término (Opcional)</label>
-                    <input 
-                      type="date" 
-                      value={dataFinal} 
-                      onChange={e => setDataFinal(e.target.value)} 
-                      style={inputStyle} 
-                    />
-                  </div>
-                </div>
-              )}
-
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '15px', marginBottom: '15px' }}>
-                <div>
-                  <label style={{ fontSize: '0.8rem', color: '#aaa' }}>Recorrência</label>
-                  <select value={recorrencia} onChange={e => setRecorrencia(e.target.value)} style={inputStyle}>
-                    {RECORRENCIAS.map(r => (
-                      <option key={r.id} value={r.id}>{r.label}</option>
-                    ))}
-                  </select>
-                </div>
-
-                <div>
-                  <label style={{ fontSize: '0.8rem', color: '#aaa' }}>Status Inicial</label>
-                  <select value={status} onChange={e => setStatus(e.target.value)} style={inputStyle}>
-                    <option value="em_aberto">⏳ Em Aberto (Automático)</option>
-                    <option value="pago">🟢 Já Pago</option>
-                  </select>
-                </div>
-              </div>
-
-              <div style={{ marginBottom: '20px' }}>
-                <label style={{ fontSize: '0.8rem', color: '#aaa' }}>Observações / Detalhes Adicionais</label>
-                <textarea 
-                  rows={3} 
-                  placeholder="Instruções de pagamento, código de barras ou detalhes..." 
-                  value={observacoes} 
-                  onChange={e => setObservacoes(e.target.value)} 
-                  style={{ ...inputStyle, resize: 'vertical' }} 
-                />
-              </div>
-
-              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px' }}>
-                <button type="button" onClick={() => setShowModal(false)} className="btn" style={{ background: '#333', color: '#fff' }}>
-                  Cancelar
-                </button>
-                <button type="submit" className="btn" style={{ background: '#f59e0b', color: '#000', fontWeight: 'bold' }}>
-                  💾 {editingGasto ? 'Salvar Alterações' : (tipoCadastro === 'parcelado' ? `Gerar ${datasPrevia.length} Parcelas Agrupadas` : 'Salvar Gasto Fixo')}
-                </button>
-              </div>
-            </form>
-          </div>
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
         </div>
       )}
 
-      {/* Modal de Baixa de Pagamento de Gasto Fixo com Valor Real Editável */}
-      {payingGasto && (
-        <div style={{
-          position: 'fixed', top: 0, left: 0, right: 0, bottom: 0,
-          background: 'rgba(0,0,0,0.85)', backdropFilter: 'blur(6px)',
-          display: 'flex', justifyContent: 'center', alignItems: 'center',
-          zIndex: 9999, padding: '20px'
-        }}>
-          <div style={{
-            maxWidth: '520px', width: '100%', background: '#141418',
-            border: '1px solid #2a2a35', borderRadius: '14px', padding: '22px', color: '#fff'
-          }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '15px', borderBottom: '1px solid #222', paddingBottom: '10px' }}>
-              <h3 style={{ margin: 0, color: '#10b981', fontSize: '1.15rem' }}>
-                ✅ Confirmar Pagamento do Gasto
-              </h3>
-              <button onClick={() => setPayingGasto(null)} style={{ background: 'transparent', color: '#aaa', border: 'none', fontSize: '1.3rem', cursor: 'pointer' }}>
-                ✕
-              </button>
-            </div>
-
-            <div style={{ background: '#1a1a20', padding: '12px', borderRadius: '8px', marginBottom: '15px', fontSize: '0.85rem' }}>
-              <p style={{ margin: '0 0 4px 0', color: '#fff', fontWeight: 'bold', fontSize: '0.95rem' }}>{payingGasto.descricao}</p>
-              <p style={{ margin: 0, color: '#f59e0b' }}>Categoria: {payingGasto.categoria}</p>
-            </div>
-
-            <form onSubmit={handleConfirmPayGasto}>
-              
-              {/* CAMPO DE VALOR REAL EDITÁVEL AO PAGAR */}
-              <div style={{ marginBottom: '18px', background: '#10b98115', border: '1px solid #10b981', padding: '14px', borderRadius: '10px' }}>
-                <label style={{ fontSize: '0.85rem', color: '#10b981', fontWeight: 'bold', display: 'block', marginBottom: '4px' }}>
-                  💵 Valor Realmente Pago nesta Conta (R$) *
-                </label>
-                <input 
-                  type="number" step="0.01"
-                  value={payingValorReal} 
-                  onChange={e => setPayingValorReal(e.target.value)} 
-                  style={{ ...inputStyle, fontSize: '1.25rem', fontWeight: 'bold', color: '#10b981', border: '1px solid #10b981', background: '#0a0a0c' }} 
-                  required 
-                />
-                <span style={{ fontSize: '0.75rem', color: '#aaa', marginTop: '6px', display: 'block' }}>
-                  💡 Para contas com variações (Energia, Água, etc.), digite o valor exato cobrado na fatura!
-                </span>
-
-                <div style={{ marginTop: '10px', display: 'flex', alignItems: 'center', gap: '8px', borderTop: '1px dashed #10b98144', paddingTop: '8px' }}>
-                  <input 
-                    type="checkbox"
-                    id="chk-update-estimate"
-                    checked={updateDefaultEstimate}
-                    onChange={e => setUpdateDefaultEstimate(e.target.checked)}
-                    style={{ width: '16px', height: '16px', cursor: 'pointer' }}
-                  />
-                  <label htmlFor="chk-update-estimate" style={{ fontSize: '0.78rem', color: '#fff', cursor: 'pointer' }}>
-                    Atualizar valor padrão estimado para as próximas recorrências
-                  </label>
-                </div>
-              </div>
-
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px', marginBottom: '20px' }}>
-                <div>
-                  <label style={{ fontSize: '0.8rem', color: '#aaa' }}>Forma de Pagamento</label>
-                  <select value={metodoPagamento} onChange={e => setMetodoPagamento(e.target.value)} style={inputStyle}>
-                    <option value="PIX">PIX</option>
-                    <option value="Boleto">Boleto Bancário</option>
-                    <option value="Cartão Crédito">Cartão de Crédito</option>
-                    <option value="Cartão Débito">Cartão de Débito</option>
-                    <option value="Dinheiro">Dinheiro Espécie</option>
-                  </select>
-                </div>
-
-                <div>
-                  <label style={{ fontSize: '0.8rem', color: '#aaa' }}>Conta de Saída</label>
-                  <select value={contaDestino} onChange={e => setContaDestino(e.target.value)} style={inputStyle}>
-                    <option value="Mercado Pago KAIRÓS">Mercado Pago KAIRÓS (Reserva)</option>
-                    <option value="Mercado Pago ROMANOS">Mercado Pago ROMANOS (Fundo de Caixa)</option>
-                    <option value="Caixa da Empresa">Caixa da Empresa (Cofre/Espécie)</option>
-                  </select>
-                </div>
-              </div>
-
-              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px' }}>
-                <button type="button" onClick={() => setPayingGasto(null)} className="btn" style={{ background: '#333', color: '#fff' }}>
-                  Cancelar
-                </button>
-                <button type="submit" className="btn" style={{ background: '#10b981', color: '#000', fontWeight: 'bold' }}>
-                  ✅ Confirmar Baixa (Lançar Saída)
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
+      {/* Modais renderizados no body para cobrir a tela inteira */}
+      {(modalCadastro || modalPagamento) && createPortal(
+        <div className="adm gx gx-portal">
+          {modalCadastro}
+          {modalPagamento}
+        </div>,
+        document.body
       )}
 
     </div>
   );
 }
 
-const inputStyle = {
-  width: '100%',
-  padding: '10px 12px',
-  background: '#0a0a0c',
-  border: '1px solid #333',
-  borderRadius: '8px',
-  color: '#fff',
-  marginTop: '4px',
-  fontSize: '0.85rem'
+// Apresentação: remove emoji/símbolos iniciais dos rótulos de status
+const plain = (s) => String(s || '').replace(/^[^\p{L}\p{N}]+/u, '');
+
+const GxSvg = ({ children, size = 16 }) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{children}</svg>
+);
+const GX = {
+  edit: <GxSvg><path d="M4 20h4L19 9l-4-4L4 16v4zM13.5 6.5l4 4" /></GxSvg>,
+  trash: <GxSvg><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3" /></GxSvg>,
+  down: <GxSvg><path d="M6 9l6 6 6-6" /></GxSvg>,
+  up: <GxSvg><path d="M6 15l6-6 6 6" /></GxSvg>,
+  close: <GxSvg><path d="M6 6l12 12M18 6L6 18" /></GxSvg>,
+  bell: <GxSvg size={15}><path d="M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15zM10 20a2 2 0 0 0 4 0" /></GxSvg>,
+  pin: <GxSvg size={26}><path d="M12 21s-6-5.5-6-11a6 6 0 0 1 12 0c0 5.5-6 11-6 11z" /><circle cx="12" cy="10" r="2.2" /></GxSvg>,
 };

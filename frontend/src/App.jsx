@@ -1,5 +1,5 @@
 import React from 'react'
-import { Routes, Route, Navigate } from 'react-router-dom'
+import { Routes, Route, Navigate, useLocation } from 'react-router-dom'
 import Hero from './components/Hero'
 import AboutUs from './components/AboutUs'
 import Services from './components/Services'
@@ -24,10 +24,14 @@ import Navbar from './components/Navbar'
 import Testimonials from './components/Testimonials'
 import Footer from './components/Footer'
 
+const ADMIN_PATHS = ['/admin', '/fluxo-de-caixa', '/fluxo_caixa', '/caixa', '/extrato', '/lancamentos']
+
 function App() {
+  const { pathname } = useLocation()
+  const isAdmin = ADMIN_PATHS.includes(pathname.replace(/\/+$/, '') || '/')
   return (
     <>
-      <Navbar />
+      {!isAdmin && <Navbar />}
       <Routes>
         <Route path="/" element={
           <>

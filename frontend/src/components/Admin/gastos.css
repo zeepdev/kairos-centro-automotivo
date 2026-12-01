@@ -1,0 +1,169 @@
+/* Aba Gastos (GastosFixos.jsx) - padrao admin, escopado em .gx */
+.gx{min-width:0;max-width:100%;color:var(--adm-text)}
+.gx *{box-sizing:border-box}
+.gx-num{font-variant-numeric:tabular-nums}
+
+/* cabecalho */
+.gx-head{display:flex;justify-content:space-between;align-items:flex-end;gap:16px;flex-wrap:wrap;margin-bottom:24px}
+.gx-sub{margin:6px 0 0;font-size:.88rem;color:var(--adm-muted)}
+.gx-head-acts{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+.gx-head-acts .adm-btn-ghost:disabled{opacity:.5;cursor:wait}
+
+/* alerta 7 dias */
+.gx-alert{display:flex;justify-content:space-between;align-items:center;gap:14px;flex-wrap:wrap;padding:16px 20px}
+.gx-alert-txt{display:flex;align-items:center;gap:12px;min-width:0}
+.gx-alert-txt strong{display:block;font-size:.92rem;color:var(--adm-text)}
+.gx-alert-txt span{display:block;font-size:.8rem;color:var(--adm-muted);margin-top:2px}
+
+/* cartao de numeros */
+.gx-stats .adm-stat strong{font-size:1.7rem}
+.gx-bad{color:#ff5a4d!important}
+
+/* filtros */
+.gx-filters{padding:20px}
+.gx-frow{display:flex;gap:16px;flex-wrap:wrap;align-items:flex-end}
+.gx-grow{flex:1 1 260px}
+.gx-fcat{flex:0 1 260px}
+.gx-chips{margin-top:16px}
+.gx-expand{display:inline-flex;gap:8px;flex-wrap:wrap;margin-left:auto}
+
+/* campos */
+.gx-f{min-width:0;margin-bottom:14px}
+.gx-f:last-child{margin-bottom:0}
+.gx-f label{display:block;font-size:.78rem;font-weight:600;color:var(--adm-muted);margin-bottom:6px}
+.gx-in{display:block;width:100%;min-width:0;max-width:100%;background:var(--adm-field);color:var(--adm-text);border:1px solid var(--adm-border);border-radius:12px;padding:11px 14px;font:inherit;font-size:.92rem;outline:none;color-scheme:dark}
+.gx-in::placeholder{color:var(--adm-muted);opacity:.6}
+.gx-in:focus{border-color:var(--adm-accent)}
+textarea.gx-in{resize:vertical;min-height:84px}
+.gx-in option{background:#18181c;color:#fff}
+.gx-big{font-size:1.25rem;font-weight:700}
+.gx-hint{display:block;margin-top:8px;font-size:.78rem;color:var(--adm-muted)}
+
+/* tabela */
+.gx-table{min-width:980px}
+.gx-table th,.gx-table td{padding-left:12px;padding-right:12px}
+.gx-table td{vertical-align:top}
+.gx-table td.gx-r,.gx-table th.gx-r{text-align:right}
+.gx-r .gx-acts{justify-content:flex-end}
+.gx-acts{gap:8px;flex-wrap:nowrap}
+.gx-strong{font-weight:600;color:var(--adm-text)}
+.gx-val{font-size:.95rem;font-weight:700}
+.gx-okt{color:var(--adm-ok)}
+.gx-warn{color:#ff5a4d}
+.gx-mut{color:var(--adm-muted)}
+.gx-obs{margin-top:4px;font-size:.78rem;color:var(--adm-muted);font-style:italic;overflow-wrap:anywhere;max-width:340px}
+.gx-name{display:flex;align-items:center;gap:12px}
+.gx-name .adm-btn-mini{flex:none}
+.gx-group.open td{border-bottom-color:transparent}
+.gx-table .adm-meta{margin-bottom:0}
+
+/* pilulas de status */
+.gx .adm-dot[data-st="pago"]{background:var(--adm-ok)}
+.gx .adm-dot[data-st="vencido"]{background:var(--adm-p4)}
+.gx .adm-dot[data-st="alerta7dias"]{background:var(--adm-pay-pend)}
+.gx .adm-dot[data-st="em_aberto"]{background:var(--adm-muted)}
+
+/* sanfona de parcelas */
+.gx-table tr.gx-sub-row:hover{background:transparent}
+.gx-table tr.gx-sub-row>td{padding:0 12px 18px}
+.gx-subcard{background:rgba(255,255,255,.03);border:1px solid var(--adm-border);border-radius:var(--adm-r-sm);overflow:hidden}
+.gx-subhead{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;padding:14px 16px;border-bottom:1px solid var(--adm-border)}
+.gx-subhead strong{display:block;font-size:.9rem;color:var(--adm-text)}
+.gx-prog{display:flex;align-items:center;gap:12px;font-size:.8rem;font-weight:600;color:var(--adm-text)}
+.gx-bar{width:150px;height:6px;border-radius:999px;background:var(--adm-pill);overflow:hidden}
+.gx-bar>div{height:100%;background:var(--adm-ok);transition:width .3s}
+.gx-subscroll{overflow-x:auto;max-width:100%}
+.gx-subtable{min-width:760px}
+.gx-subtable th,.gx-subtable td{padding:12px;vertical-align:middle}
+.gx-subtable tbody tr:hover{background:transparent}
+
+/* modais */
+.gx-portal .gx-ov{position:fixed;inset:0;z-index:9999;display:flex;align-items:center;justify-content:center;padding:16px;background:rgba(0,0,0,.82);backdrop-filter:blur(6px)}
+.gx-modal{width:100%;max-width:640px;max-height:90vh;overflow-y:auto;background:linear-gradient(180deg,#232328,#18181c);border:1px solid var(--adm-border);border-radius:var(--adm-r);padding:22px;color:var(--adm-text);box-shadow:0 20px 60px rgba(0,0,0,.6)}
+.gx-modal-sm{max-width:560px}
+.gx-mhead{display:flex;justify-content:space-between;align-items:center;gap:12px;padding-bottom:14px;margin-bottom:16px;border-bottom:1px solid var(--adm-border)}
+.gx-mhead h3{margin:0;font-size:1.1rem;font-weight:700;color:var(--adm-text)}
+.gx-sec{background:rgba(255,255,255,.03);border:1px solid var(--adm-border);border-radius:var(--adm-r-sm);padding:16px;margin-bottom:14px;flex-shrink:0}
+.gx-k{display:block;font-size:.72rem;letter-spacing:.1em;font-weight:700;text-transform:uppercase;color:#ff3b2f;margin-bottom:12px}
+.gx-grid2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
+.gx-grid2>.gx-f{margin-bottom:14px}
+.gx-sec>.gx-grid2:last-child>.gx-f{margin-bottom:0}
+.gx-types{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.gx-type{display:flex;flex-direction:column;gap:4px;text-align:left;background:transparent;color:var(--adm-text);border:1px solid var(--adm-border);border-radius:var(--adm-r-sm);padding:12px 14px;font:inherit;cursor:pointer}
+.gx-type strong{font-size:.88rem}
+.gx-type span{font-size:.76rem;color:var(--adm-muted)}
+.gx-type:hover{border-color:var(--adm-text)}
+.gx-type.on{background:rgba(227,23,10,.18);border-color:rgba(227,23,10,.55);box-shadow:inset 0 0 0 1px rgba(227,23,10,.55)}
+.gx-radios{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:14px}
+.gx-radios label{display:inline-flex;align-items:center;gap:8px;border:1px solid var(--adm-border);border-radius:999px;padding:7px 14px;font-size:.82rem;cursor:pointer;color:var(--adm-text)}
+.gx-radios label.on{background:#fff;color:#070708;border-color:#fff;font-weight:600}
+.gx-radios input{accent-color:var(--adm-accent);margin:0}
+.gx-prev{margin-top:14px;padding:12px;border-radius:var(--adm-r-sm);background:var(--adm-field);border:1px solid var(--adm-border)}
+.gx-prev>strong{display:block;font-size:.82rem;color:var(--adm-text);margin-bottom:8px}
+.gx-prev-list{max-height:120px;overflow-y:auto;font-size:.78rem;color:var(--adm-muted);display:flex;flex-direction:column}
+.gx-prev-list>div{display:flex;justify-content:space-between;gap:10px;padding:5px 2px;border-bottom:1px solid var(--adm-border);flex-shrink:0}
+.gx-prev-list>div:last-child{border-bottom:0}
+.gx-who strong{display:block;font-size:.95rem;color:var(--adm-text)}
+.gx-who span{display:block;margin-top:3px;font-size:.82rem;color:var(--adm-muted)}
+.gx-chk{display:flex;align-items:flex-start;gap:10px;margin-top:14px;padding-top:12px;border-top:1px solid var(--adm-border)}
+.gx-chk input{width:16px;height:16px;margin-top:2px;flex:none;accent-color:var(--adm-accent);cursor:pointer}
+.gx-chk label{font-size:.82rem;color:var(--adm-text);cursor:pointer}
+.gx-foot{display:flex;justify-content:flex-end;gap:10px;flex-wrap:wrap;margin-top:6px}
+
+/* mobile */
+@media(max-width:700px){
+  .gx{overflow-x:hidden}
+  .gx-head{align-items:flex-start}
+  .gx-head-acts{width:100%}
+  .gx-head-acts>*{flex:1 1 100%;justify-content:center}
+  .gx-stats .adm-stat strong{font-size:1.25rem}
+  .gx-fcat{flex:1 1 100%}
+  .gx-expand{margin-left:0}
+  .gx-grid2,.gx-types{grid-template-columns:minmax(0,1fr)}
+  .gx-modal{padding:16px}
+  .gx-foot>*{flex:1 1 100%;justify-content:center}
+  .gx-bar{width:100px}
+}
+
+/* ajustes g2 */
+.gx-span2{grid-column:1/-1}
+.gx .adm-pill[data-st="vencido"]{color:#ff8a80}
+@media(max-width:700px){
+  .gx .gx-table,.gx .gx-subtable{min-width:0;display:block}
+  .gx-table thead,.gx-subtable thead{display:none}
+  .gx-table tbody,.gx-subtable tbody{display:block}
+  .gx-table>tbody>tr:not(.gx-sub-row),.gx-subtable>tbody>tr{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:10px 12px;padding:16px;border-bottom:1px solid var(--adm-border)}
+  .gx-table>tbody>tr:last-child,.gx-subtable>tbody>tr:last-child{border-bottom:0}
+  .gx-table>tbody>tr:not(.gx-sub-row)>td,.gx-subtable>tbody>tr>td{display:block;padding:0;border:0;min-width:0}
+  .gx-table>tbody>tr:not(.gx-sub-row)>td::before,.gx-subtable>tbody>tr>td::before{display:block;font-size:.66rem;letter-spacing:.1em;font-weight:700;text-transform:uppercase;color:var(--adm-muted);margin-bottom:3px}
+  .gx-table>tbody>tr:not(.gx-sub-row)>td:nth-child(1){grid-column:1/-1;order:1}
+  .gx-table>tbody>tr:not(.gx-sub-row)>td:nth-child(6){grid-column:1/-1;order:2}
+  .gx-table>tbody>tr:not(.gx-sub-row)>td:nth-child(2){order:3}
+  .gx-table>tbody>tr:not(.gx-sub-row)>td:nth-child(5){order:4}
+  .gx-table>tbody>tr:not(.gx-sub-row)>td:nth-child(3){order:5}
+  .gx-table>tbody>tr:not(.gx-sub-row)>td:nth-child(4){order:6}
+  .gx-table>tbody>tr:not(.gx-sub-row)>td:nth-child(7){grid-column:1/-1;order:7}
+  .gx-table>tbody>tr:not(.gx-sub-row)>td:nth-child(2)::before{content:"Vencimento"}
+  .gx-table>tbody>tr:not(.gx-sub-row)>td:nth-child(3)::before{content:"Término / parcelas"}
+  .gx-table>tbody>tr:not(.gx-sub-row)>td:nth-child(4)::before{content:"Recorrência"}
+  .gx-table>tbody>tr:not(.gx-sub-row)>td:nth-child(5)::before{content:"Valor"}
+  .gx-table>tbody>tr:not(.gx-sub-row)>td:nth-child(6)::before{content:"Status"}
+  .gx-table>tbody>tr:not(.gx-sub-row)>td:nth-child(7)::before{content:"Ações"}
+  .gx-table td.gx-r,.gx-subtable td.gx-r{text-align:left}
+  .gx-r .gx-acts{justify-content:flex-start;flex-wrap:wrap}
+  .gx-name{flex-wrap:wrap}
+  .gx-table tr.gx-sub-row{display:block}
+  .gx-table tr.gx-sub-row>td{display:block;padding:0 10px 14px}
+  .gx-subscroll{overflow-x:visible}
+  .gx-subtable>tbody>tr:nth-child(n){background:transparent}
+  .gx-subtable>tbody>tr>td:nth-child(1){grid-column:1/-1}
+  .gx-subtable>tbody>tr>td:nth-child(5),.gx-subtable>tbody>tr>td:nth-child(6){grid-column:1/-1}
+  .gx-subtable>tbody>tr>td:nth-child(2)::before{content:"Vencimento"}
+  .gx-subtable>tbody>tr>td:nth-child(3)::before{content:"Valor"}
+  .gx-subtable>tbody>tr>td:nth-child(4)::before{content:"Status"}
+  .gx-subtable>tbody>tr>td:nth-child(5)::before{content:"Pagamento / destino"}
+  .gx-subtable>tbody>tr>td:nth-child(6)::before{content:"Ações"}
+}
+/* totais no celular: 1 por linha */
+@media(max-width:480px){.gx .adm-stats{grid-template-columns:minmax(0,1fr)}.gx .adm-stat{border-left:0!important;border-top:1px solid var(--adm-border)}.gx .adm-stat:first-child{border-top:0}.gx .adm-stat strong{font-size:1.5rem}}
+.gx-empty-t{font-size:1rem;font-weight:700;color:var(--adm-text)}

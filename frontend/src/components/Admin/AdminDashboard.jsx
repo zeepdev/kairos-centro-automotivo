@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import PDFGenerator from './PDFGenerator';
 import UpdatePhotoModal from './UpdatePhotoModal';
@@ -17,6 +17,38 @@ import ErrorBoundary from '../ErrorBoundary';
 import { supabase } from '../../lib/supabase';
 import { calcularPrioridade, PRIORIDADES } from '../../lib/prioridade';
 import { registrarLog, fetchLogs } from '../../services/logService';
+import './admin-shell.css';
+
+const ADM_TABS = [
+  { id: 'atendimentos', label: 'Orçamentos', sub: 'Pedidos recebidos, valores e andamento' },
+  { id: 'agenda', label: 'Agenda', sub: 'Serviços marcados para cada dia' },
+  { id: 'fluxo_caixa', label: 'Caixa', sub: 'Fechamento do dia, consolidado e extrato' },
+  { id: 'gastos_fixos', label: 'Gastos', sub: 'Despesas fixas e recorrentes' },
+  { id: 'dre', label: 'DRE', sub: 'Resultado do período, receitas e despesas' },
+  { id: 'planejamento', label: 'Metas', sub: 'Metas e planejamento do mês' },
+  { id: 'mecanicos', label: 'Mecânicos', sub: 'Equipe e comissões' },
+  { id: 'depoimentos', label: 'Depoimentos', sub: 'Avaliações para aprovar ou remover' },
+  { id: 'logs', label: 'Logs', sub: 'Histórico de ações no sistema' },
+];
+
+const AdmSvg = ({ children, size = 16 }) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{children}</svg>
+);
+const ADM_ICONS = {
+  whatsapp: <AdmSvg size={13}><path d="M21 11.5a8.5 8.5 0 0 1-12.6 7.4L3 20.5l1.7-5.2A8.5 8.5 0 1 1 21 11.5z" /></AdmSvg>,
+  car: <AdmSvg size={13}><path d="M5 16V11l2-5h10l2 5v5M3 16h18M7.5 19v-3M16.5 19v-3" /><circle cx="8" cy="13" r=".6" /><circle cx="16" cy="13" r=".6" /></AdmSvg>,
+  history: <AdmSvg size={13}><path d="M3 12a9 9 0 1 0 3-6.7L3 8M3 3v5h5M12 7v5l3 2" /></AdmSvg>,
+  clock: <AdmSvg size={12}><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" /></AdmSvg>,
+  edit: <AdmSvg size={16}><path d="M4 20h4L19 9l-4-4L4 16v4zM13.5 6.5l4 4" /></AdmSvg>,
+  camera: <AdmSvg size={16}><path d="M4 8h3l2-3h6l2 3h3v11H4z" /><circle cx="12" cy="13" r="3.5" /></AdmSvg>,
+  pdf: <AdmSvg size={16}><path d="M6 3h8l5 5v13H6zM14 3v5h5M9 13h6M9 17h6" /></AdmSvg>,
+  invoice: <AdmSvg size={16}><path d="M6 3h12v18l-3-2-3 2-3-2-3 2zM9 8h6M9 12h6" /></AdmSvg>,
+  trash: <AdmSvg size={16}><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3" /></AdmSvg>,
+  calendar: <AdmSvg size={26}><rect x="4" y="5" width="16" height="15" rx="2" /><path d="M4 10h16M9 3v4M15 3v4" /></AdmSvg>,
+  upload: <AdmSvg size={15}><path d="M12 16V4M7 9l5-5 5 5M4 20h16" /></AdmSvg>,
+};
+const admBRL = (v) => (parseFloat(v) || 0).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
 
 const LogsSistemaView = () => {
   const [logs, setLogs] = useState([]);
@@ -65,32 +97,32 @@ const LogsSistemaView = () => {
   };
 
   return (
-    <div className="glass" style={{ padding: '30px', marginBottom: '30px' }}>
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '20px', flexWrap: 'wrap', gap: '15px' }}>
+    <div className="adm-card">
+      <div className="adm-card-head">
         <div>
-          <h3 style={{ margin: 0, color: '#f59e0b', fontSize: '1.4rem' }}>📜 Histórico e Logs de Sistema</h3>
-          <p style={{ margin: '5px 0 0 0', color: '#aaa', fontSize: '0.85rem' }}>
+          <h3 className="adm-card-title">📜 Histórico e Logs de Sistema</h3>
+          <p className="adm-card-desc">
             Registro de auditoria: acompanhe todas as exclusões, pagamentos, baixas e alterações feitas.
           </p>
         </div>
-        <button onClick={loadLogs} className="btn" style={{ background: '#222', border: '1px solid #444', color: '#fff' }}>
+        <button onClick={loadLogs} className="adm-btn-ghost">
           🔄 Atualizar Logs
         </button>
       </div>
 
       {/* Filtros */}
-      <div style={{ display: 'flex', gap: '15px', marginBottom: '20px', flexWrap: 'wrap' }}>
-        <input 
-          type="text" 
-          placeholder="Pesquisar por detalhes, ID ou usuário..." 
+      <div className="adm-search-row adm-logs-filters">
+        <input
+          type="text"
+          className="adm-input"
+          placeholder="Pesquisar por detalhes, ID ou usuário..."
           value={search}
           onChange={(e) => setSearch(e.target.value)}
-          style={{ flex: 1, padding: '10px 15px', background: '#0a0a0c', border: '1px solid #333', borderRadius: '8px', color: '#fff' }}
         />
-        <select 
-          value={filterModulo} 
+        <select
+          className="adm-select adm-logs-select"
+          value={filterModulo}
           onChange={(e) => setFilterModulo(e.target.value)}
-          style={{ padding: '10px 15px', background: '#0a0a0c', border: '1px solid #333', borderRadius: '8px', color: '#fff', fontWeight: 'bold' }}
         >
           <option value="TODOS">Todos os Módulos</option>
           <option value="Orçamentos">Orçamentos</option>
@@ -102,35 +134,29 @@ const LogsSistemaView = () => {
 
       {/* Tabela de Logs */}
       {loading ? (
-        <p style={{ color: '#aaa', padding: '20px', textAlign: 'center' }}>Carregando histórico de auditoria...</p>
+        <p className="adm-empty">Carregando histórico de auditoria...</p>
       ) : filtered.length === 0 ? (
-        <p style={{ color: '#666', padding: '20px', textAlign: 'center' }}>Nenhum log encontrado para os filtros selecionados.</p>
+        <p className="adm-empty">Nenhum log encontrado para os filtros selecionados.</p>
       ) : (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '10px', maxHeight: '500px', overflowY: 'auto' }}>
+        <div className="adm-logs-list">
           {filtered.map(log => {
             const badge = getActionBadge(log.acao);
             const dateStr = log.created_at ? new Date(log.created_at).toLocaleString('pt-BR') : '';
 
             return (
-              <div 
-                key={log.id} 
-                style={{ 
-                  padding: '14px', background: '#121216', border: '1px solid #22222a', borderRadius: '8px',
-                  display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '15px', flexWrap: 'wrap'
-                }}
-              >
-                <div style={{ display: 'flex', alignItems: 'center', gap: '12px', flex: 1 }}>
-                  <span style={{ padding: '4px 10px', background: badge.bg, color: badge.color, borderRadius: '4px', fontSize: '0.75rem', fontWeight: 'bold', textTransform: 'uppercase' }}>
+              <div key={log.id} className="adm-log-row">
+                <div className="adm-log-main">
+                  <span className="adm-log-badge" style={{ background: badge.bg, color: badge.color }}>
                     {badge.label}
                   </span>
                   <div>
-                    <div style={{ color: '#fff', fontSize: '0.9rem', fontWeight: '500' }}>{log.detalhes}</div>
-                    <div style={{ fontSize: '0.75rem', color: '#777', marginTop: '3px' }}>
-                      Módulo: <span style={{ color: '#aaa' }}>{log.modulo}</span> • Usuário: <span style={{ color: '#aaa' }}>{log.usuario}</span>
+                    <div className="adm-log-det">{log.detalhes}</div>
+                    <div className="adm-log-meta">
+                      Módulo: <span>{log.modulo}</span> • Usuário: <span>{log.usuario}</span>
                     </div>
                   </div>
                 </div>
-                <div style={{ fontSize: '0.8rem', color: '#666', fontWeight: 'bold' }}>
+                <div className="adm-log-date">
                   🕒 {dateStr}
                 </div>
               </div>
@@ -191,6 +217,28 @@ const AdminDashboard = ({ initialTab = 'atendimentos', initialSubTab = 'diario' 
   const [showDirectBudget, setShowDirectBudget] = useState(false);
   const [depoimentos, setDepoimentos] = useState([]);
   const [activeTab, setActiveTab] = useState(urlTab || initialTab); // 'atendimentos', 'agenda', 'fluxo_caixa', 'gastos_fixos', 'mecanicos', 'depoimentos', 'logs'
+  const [admMenu, setAdmMenu] = useState(false);
+  const admMenuRef = useRef(null);
+  const admTabsRef = useRef(null);
+  const admTabsScrolledFor = useRef(null);
+  useEffect(() => {
+    // roda a cada render até o header existir; rola a linha de abas só quando a aba ativa muda
+    const nav = admTabsRef.current;
+    if (!nav || admTabsScrolledFor.current === activeTab) return;
+    const el = nav.querySelector('.adm-tab.on');
+    if (!el) return;
+    admTabsScrolledFor.current = activeTab;
+    const n = nav.getBoundingClientRect(), t = el.getBoundingClientRect();
+    nav.scrollLeft += (t.left - n.left) - (n.width - t.width) / 2;
+  });
+  useEffect(() => {
+    if (!admMenu) return;
+    const onDown = (e) => { if (admMenuRef.current && !admMenuRef.current.contains(e.target)) setAdmMenu(false); };
+    const onKey = (e) => { if (e.key === 'Escape') setAdmMenu(false); };
+    document.addEventListener('mousedown', onDown);
+    document.addEventListener('keydown', onKey);
+    return () => { document.removeEventListener('mousedown', onDown); document.removeEventListener('keydown', onKey); };
+  }, [admMenu]);
   const [showQuickRegister, setShowQuickRegister] = useState(false);
 
   useEffect(() => {
@@ -507,52 +555,50 @@ const AdminDashboard = ({ initialTab = 'atendimentos', initialSubTab = 'diario' 
 
   if (checkingSession) {
     return (
-      <div className="dash-page" style={{ display: 'flex', justifyContent: 'center', alignItems: 'center' }}>
-        <p style={{ color: 'var(--text-muted)' }}>Verificando sessão...</p>
+      <div className="dash-page adm-loading">
+        <p>Verificando sessão...</p>
       </div>
     );
   }
 
   if (!isAuthenticated) {
     return (
-      <div className="dash-page" style={{ display: 'flex', justifyContent: 'center', alignItems: 'center' }}>
-        <form onSubmit={handleLogin} className="glass" style={{ padding: '50px 40px', maxWidth: '400px', width: '100%' }}>
-          <h2 style={{ color: 'var(--accent-color, #ae0d05)', marginBottom: '10px', textAlign: 'center' }}>Acesso Restrito</h2>
-          <p style={{ color: '#aaa', marginBottom: '30px', textAlign: 'center' }}>Área exclusiva da Gestão Kairós</p>
+      <div className="dash-page adm-loading">
+        <form onSubmit={handleLogin} className="adm-login-card">
+          <h2 className="adm-login-title">Acesso Restrito</h2>
+          <p className="adm-login-sub">Área exclusiva da Gestão Kairós</p>
 
-          <div className="form-group">
+          <div className="adm-login-field">
             <label>E-mail</label>
             <input
               type="email"
               value={emailInput}
               onChange={(e) => setEmailInput(e.target.value)}
-              style={{ width: '100%', padding: '15px', borderRadius: '8px', border: '1px solid #333', background: '#111', color: '#fff' }}
               required
               autoComplete="username"
             />
           </div>
 
-          <div className="form-group" style={{ marginBottom: '20px' }}>
+          <div className="adm-login-field">
             <label>Senha</label>
             <input
               type="password"
               placeholder="Digite sua senha"
               value={passwordInput}
               onChange={(e) => setPasswordInput(e.target.value)}
-              style={{ width: '100%', padding: '15px', borderRadius: '8px', border: '1px solid #333', background: '#111', color: '#fff' }}
               required
               autoComplete="current-password"
             />
           </div>
 
-          {loginError && <p style={{ color: '#f87171', marginBottom: '20px', fontWeight: 'bold', textAlign: 'center' }}>⚠️ {loginError}</p>}
+          {loginError && <p className="adm-login-error">⚠️ {loginError}</p>}
 
-          <button type="submit" className="btn" style={{ width: '100%' }} disabled={loginLoading}>
+          <button type="submit" className="adm-login-btn" disabled={loginLoading}>
             {loginLoading ? 'Entrando...' : 'Entrar no Painel'}
           </button>
 
-          <div style={{ marginTop: '30px', textAlign: 'center' }}>
-            <Link to="/" style={{ color: '#aaa', textDecoration: 'underline' }}>Voltar ao Site</Link>
+          <div className="adm-login-back">
+            <Link to="/">Voltar ao Site</Link>
           </div>
         </form>
       </div>
@@ -594,174 +640,73 @@ const AdminDashboard = ({ initialTab = 'atendimentos', initialSubTab = 'diario' 
   }, {});
 
   return (
-    <div className="dash-page">
-      <div className="dash-wrap" style={{ maxWidth: '1200px' }}>
-
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '40px', flexWrap: 'wrap', gap: '20px' }}>
-          <div>
-            <h1 style={{ fontSize: '2.5rem', color: 'var(--accent-color, #ae0d05)', margin: 0 }}>Painel Kairós</h1>
-            <p style={{ color: '#aaa', margin: '5px 0 0 0' }}>Gerenciamento de Orçamentos e Agendamentos</p>
-          </div>
-          <div style={{ display: 'flex', gap: '12px', flexWrap: 'wrap' }}>
-            <button onClick={() => setShowDirectBudget(true)} className="btn" style={{ background: 'var(--accent-color, #ae0d05)', color: '#fff', border: 'none', fontWeight: 'bold' }}>+ Novo Orçamento Direto</button>
-            <button onClick={() => setShowQuickRegister(true)} className="btn" style={{ background: '#10b981', color: '#fff', border: 'none' }}>+ Cadastrar Cliente</button>
-            <button onClick={handleLogout} className="btn" style={{ background: 'transparent', border: '1px solid var(--accent-color, #ae0d05)', color: 'var(--accent-color, #ae0d05)' }}>Sair</button>
-            <Link to="/" className="btn" style={{ background: '#333' }}>Voltar ao Site</Link>
-          </div>
+    <div className="dash-page adm adm-root">
+      <header className="adm-top">
+        <Link to="/" className="adm-brand"><img src="/logo_kairos_transparent.png" alt="Kairós" /><span>Painel</span></Link>
+        <nav className="adm-tabs" ref={admTabsRef}>
+          {ADM_TABS.map(t => (
+            <button key={t.id} onClick={() => setActiveTab(t.id)} className={'adm-tab' + (activeTab === t.id ? ' on' : '')}>{t.label}</button>
+          ))}
+        </nav>
+        <div className="adm-actions" ref={admMenuRef}>
+          <button className="adm-primary" onClick={() => setShowDirectBudget(true)}>+ Novo orçamento</button>
+          <button className="adm-avatar" aria-label="Menu do usuário" onClick={() => setAdmMenu(v => !v)}>K</button>
+          {admMenu && (
+            <div className="adm-menu">
+              <button onClick={() => { setAdmMenu(false); setShowQuickRegister(true); }}>Cadastrar cliente</button>
+              <Link to="/" onClick={() => setAdmMenu(false)}>Voltar ao site</Link>
+              <button onClick={handleLogout}>Sair</button>
+            </div>
+          )}
         </div>
-
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '20px', marginBottom: '30px' }}>
-          <div className="glass" style={{ padding: '20px', textAlign: 'center' }}>
-            <h3 style={{ margin: 0, fontSize: '2rem', color: '#fff' }}>{totalAtendimentos}</h3>
-            <p style={{ margin: '5px 0 0 0', color: '#aaa' }}>Total de Registros</p>
+      </header>
+      <div className="adm-main">
+        <h1 className="adm-title">{ADM_TABS.find(t => t.id === activeTab)?.label}</h1>
+        <p className="adm-sub">{ADM_TABS.find(t => t.id === activeTab)?.sub}</p>
+        {(activeTab === 'atendimentos' || activeTab === 'agenda') && (
+          <div className="adm-stats">
+            <div className="adm-stat"><small>REGISTROS</small><strong>{totalAtendimentos}</strong><span>orçamentos e agendamentos</span></div>
+            <div className="adm-stat"><small>PENDENTES</small><strong>{pendentes}</strong><span>aguardando retorno</span></div>
+            <div className="adm-stat"><small>FATURAMENTO PREVISTO</small><strong className="ok">R$ {atendimentos.reduce((acc, item) => acc + (item.valor_total || 0), 0).toLocaleString('pt-BR', { minimumFractionDigits: 2 })}</strong><span>soma dos valores</span></div>
+            <div className="adm-stat"><small>DEPOIMENTOS</small><strong>{depoimentos.filter(d => !d.aprovado).length}</strong><span>para aprovar</span></div>
           </div>
-          <div className="glass" style={{ padding: '20px', textAlign: 'center', borderBottom: '3px solid var(--accent-color, #ae0d05)' }}>
-            <h3 style={{ margin: 0, fontSize: '2rem', color: 'var(--accent-color, #ae0d05)' }}>{pendentes}</h3>
-            <p style={{ margin: '5px 0 0 0', color: '#aaa' }}>Pendentes</p>
-          </div>
-          <div className="glass" style={{ padding: '20px', textAlign: 'center', borderBottom: '3px solid #4ade80' }}>
-            <h3 style={{ margin: 0, fontSize: '2rem', color: '#4ade80' }}>
-              R$ {atendimentos.reduce((acc, item) => acc + (item.valor_total || 0), 0).toLocaleString('pt-BR', { minimumFractionDigits: 2 })}
-            </h3>
-            <p style={{ margin: '5px 0 0 0', color: '#aaa' }}>Faturamento Total (Previsão)</p>
-          </div>
-          <div className="glass" style={{ padding: '20px', textAlign: 'center', borderBottom: '3px solid #f59e0b' }}>
-            <h3 style={{ margin: 0, fontSize: '2rem', color: '#f59e0b' }}>{depoimentos.filter(d => !d.aprovado).length}</h3>
-            <p style={{ margin: '5px 0 0 0', color: '#aaa' }}>Depoimentos Pendentes</p>
-          </div>
-        </div>
-
-        {/* Abas do Painel */}
-        <div style={{ display: 'flex', gap: '10px', marginBottom: '20px', flexWrap: 'wrap' }}>
-          <button 
-            onClick={() => setActiveTab('atendimentos')}
-            style={{ 
-              padding: '12px 24px', borderRadius: '8px', cursor: 'pointer', border: 'none',
-              background: activeTab === 'atendimentos' ? 'var(--accent-color, #ae0d05)' : '#222',
-              color: '#fff', fontWeight: 'bold'
-            }}
-          >
-            📋 Orçamentos
-          </button>
-          <button 
-            onClick={() => setActiveTab('agenda')}
-            style={{ 
-              padding: '12px 24px', borderRadius: '8px', cursor: 'pointer', border: 'none',
-              background: activeTab === 'agenda' ? '#3b82f6' : '#222',
-              color: '#fff', fontWeight: 'bold'
-            }}
-          >
-            📅 Agenda Diária
-          </button>
-          <button 
-            onClick={() => setActiveTab('fluxo_caixa')}
-            style={{ 
-              padding: '12px 24px', borderRadius: '8px', cursor: 'pointer', border: 'none',
-              background: activeTab === 'fluxo_caixa' ? '#10b981' : '#222',
-              color: '#fff', fontWeight: 'bold'
-            }}
-          >
-            💵 Fluxo de Caixa
-          </button>
-          <button 
-            onClick={() => setActiveTab('gastos_fixos')}
-            style={{ 
-              padding: '12px 24px', borderRadius: '8px', cursor: 'pointer', border: 'none',
-              background: activeTab === 'gastos_fixos' ? '#ef4444' : '#222',
-              color: '#fff', fontWeight: 'bold'
-            }}
-          >
-            📌 Gastos Fixos & Recorrentes
-          </button>
-          <button 
-            onClick={() => setActiveTab('dre')}
-            style={{ 
-              padding: '12px 24px', borderRadius: '8px', cursor: 'pointer', border: 'none',
-              background: activeTab === 'dre' ? '#0ea5e9' : '#222',
-              color: '#fff', fontWeight: 'bold'
-            }}
-          >
-            📊 DRE — Demonstrativo
-          </button>
-          <button 
-            onClick={() => setActiveTab('planejamento')}
-            style={{ 
-              padding: '12px 24px', borderRadius: '8px', cursor: 'pointer', border: 'none',
-              background: activeTab === 'planejamento' ? '#8b5cf6' : '#222',
-              color: '#fff', fontWeight: 'bold'
-            }}
-          >
-            🎯 Metas & Planejamento
-          </button>
-          <button 
-            onClick={() => setActiveTab('mecanicos')}
-            style={{ 
-              padding: '12px 24px', borderRadius: '8px', cursor: 'pointer', border: 'none',
-              background: activeTab === 'mecanicos' ? '#f59e0b' : '#222',
-              color: '#fff', fontWeight: 'bold'
-            }}
-          >
-            👨‍🔧 Mecânicos & Comissões
-          </button>
-          <button 
-            onClick={() => setActiveTab('depoimentos')}
-            style={{ 
-              padding: '12px 24px', borderRadius: '8px', cursor: 'pointer', border: 'none',
-              background: activeTab === 'depoimentos' ? '#8b5cf6' : '#222',
-              color: '#fff', fontWeight: 'bold'
-            }}
-          >
-            ⭐ Depoimentos
-          </button>
-          <button 
-            onClick={() => setActiveTab('logs')}
-            style={{ 
-              padding: '12px 24px', borderRadius: '8px', cursor: 'pointer', border: 'none',
-              background: activeTab === 'logs' ? '#f59e0b' : '#222',
-              color: '#fff', fontWeight: 'bold'
-            }}
-          >
-            📜 Logs do Sistema
-          </button>
-        </div>
+        )}
 
         {activeTab === 'atendimentos' && (
           <>
-            {/* Gerenciador da TV */}
-            <div className="glass" style={{ padding: '20px', marginBottom: '30px', borderLeft: '4px solid #1a73e8' }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '15px', marginBottom: '20px' }}>
+{/* Gerenciador da TV */}
+            <div className="adm-card">
+              <div className="adm-card-head">
                 <div>
-                  <h3 style={{ margin: 0, color: '#1a73e8' }}>📺 Avisos da TV (Digital Signage)</h3>
-                  <p style={{ color: '#aaa', margin: '5px 0 0 0', fontSize: '0.9rem' }}>
-                    Imagens em 1920x1080 (HD) que aparecem na tela da recepção. <Link to="/tv" target="_blank" style={{ color: '#1a73e8' }}>Abrir TV</Link>
+                  <h3 className="adm-card-title">Avisos da TV (Digital Signage)</h3>
+                  <p className="adm-card-desc">
+                    Imagens em 1920x1080 (HD) que aparecem na tela da recepção. <Link to="/tv" target="_blank" className="adm-link-red">Abrir TV</Link>
                   </p>
                 </div>
                 <div>
-                  <input 
-                    type="file" 
-                    accept="image/png, image/jpeg, image/jpg" 
-                    id="upload-aviso" 
-                    style={{ display: 'none' }} 
-                    onChange={handleUploadAviso} 
+                  <input
+                    type="file"
+                    accept="image/png, image/jpeg, image/jpg"
+                    id="upload-aviso"
+                    hidden
+                    onChange={handleUploadAviso}
                     disabled={uploadingAviso}
                   />
-                  <label htmlFor="upload-aviso" className="btn" style={{ background: '#1a73e8', color: '#fff', cursor: 'pointer', padding: '10px 20px', display: 'inline-block' }}>
-                    {uploadingAviso ? 'Enviando...' : '+ Enviar Nova Imagem'}
+                  <label htmlFor="upload-aviso" className="adm-btn-ghost">
+                    {ADM_ICONS.upload}
+                    {uploadingAviso ? 'Enviando...' : 'Enviar nova imagem'}
                   </label>
                 </div>
               </div>
 
-              <div style={{ display: 'flex', gap: '15px', overflowX: 'auto', paddingBottom: '10px' }}>
+              <div className="adm-tv-list">
                 {avisos.length === 0 ? (
-                  <p style={{ color: '#aaa' }}>Nenhuma imagem cadastrada para a TV.</p>
+                  <p className="adm-card-desc">Nenhuma imagem cadastrada para a TV.</p>
                 ) : (
                   avisos.map(aviso => (
-                    <div key={aviso.id} style={{ minWidth: '200px', width: '200px', backgroundColor: '#111', borderRadius: '8px', overflow: 'hidden', position: 'relative' }}>
-                      <img src={aviso.url} alt="Aviso" style={{ width: '100%', height: '112px', objectFit: 'cover' }} />
-                      <button 
-                        onClick={() => handleDeleteAviso(aviso)}
-                        style={{ position: 'absolute', top: '5px', right: '5px', background: 'rgba(220, 39, 67, 0.9)', color: '#fff', border: 'none', borderRadius: '4px', padding: '5px 8px', cursor: 'pointer', fontSize: '0.8rem' }}
-                      >
+                    <div key={aviso.id} className="adm-tv-item">
+                      <img src={aviso.url} alt="Aviso" />
+                      <button onClick={() => handleDeleteAviso(aviso)} className="adm-tv-del">
                         Excluir
                       </button>
                     </div>
@@ -770,41 +715,29 @@ const AdminDashboard = ({ initialTab = 'atendimentos', initialSubTab = 'diario' 
               </div>
             </div>
 
-            <div className="glass" style={{ padding: '20px', marginBottom: '30px' }}>
-              <div style={{ display: 'flex', gap: '15px', alignItems: 'center' }}>
+            <div className="adm-card">
+              <div className="adm-search-row">
                 <input
                   type="text"
-                  placeholder="Pesquisar por Nome, WhatsApp, Placa ou Serviço..."
+                  className="adm-input"
+                  placeholder="Pesquisar por nome, WhatsApp, placa ou serviço..."
                   value={search}
                   onChange={(e) => { setSearch(e.target.value); setHistoryFilter(null); }}
-                  style={{
-                    flex: 1, padding: '15px', borderRadius: '8px',
-                    border: '1px solid #333', background: '#111', color: '#fff', fontSize: '1rem'
-                  }}
                 />
                 {historyFilter && (
-                  <button
-                    onClick={() => setHistoryFilter(null)}
-                    className="btn"
-                    style={{ background: '#333' }}
-                  >
-                    Limpar Filtro
+                  <button onClick={() => setHistoryFilter(null)} className="adm-btn-ghost">
+                    Limpar filtro
                   </button>
                 )}
               </div>
-              {historyFilter && <p style={{ color: '#4ade80', marginTop: '10px' }}>Exibindo histórico de manutenções da placa: <strong>{historyFilter}</strong></p>}
+              {historyFilter && <p className="adm-card-desc adm-hist-note">Exibindo histórico de manutenções da placa: <strong>{historyFilter}</strong></p>}
 
               {/* Filtros de prioridade */}
-              <div style={{ display: 'flex', gap: '10px', marginTop: '15px', flexWrap: 'wrap', alignItems: 'center' }}>
-                <span style={{ color: '#aaa', fontSize: '0.9rem', marginRight: '5px' }}>Filtrar por prioridade:</span>
+              <div className="adm-chips">
+                <span className="adm-chips-label">Prioridade</span>
                 <button
                   onClick={() => setPriorityFilter(null)}
-                  style={{
-                    padding: '6px 14px', borderRadius: '6px', cursor: 'pointer',
-                    border: priorityFilter === null ? '2px solid #fff' : '1px solid #333',
-                    background: priorityFilter === null ? '#333' : 'transparent',
-                    color: '#fff', fontSize: '0.85rem', fontWeight: 'bold'
-                  }}
+                  className={`adm-chip${priorityFilter === null ? ' on' : ''}`}
                 >
                   Todos ({atendimentos.length})
                 </button>
@@ -812,90 +745,125 @@ const AdminDashboard = ({ initialTab = 'atendimentos', initialSubTab = 'diario' 
                   <button
                     key={p.label}
                     onClick={() => setPriorityFilter(priorityFilter === p.label ? null : p.label)}
-                    style={{
-                      padding: '6px 14px', borderRadius: '6px', cursor: 'pointer',
-                      border: priorityFilter === p.label ? `2px solid ${p.cor}` : `1px solid ${p.cor}`,
-                      background: priorityFilter === p.label ? p.bg : 'transparent',
-                      color: p.cor, fontSize: '0.85rem', fontWeight: 'bold'
-                    }}
+                    className={`adm-chip${priorityFilter === p.label ? ' on' : ''}`}
                   >
-                    {p.icone} {p.label} ({countByPriority[p.label] || 0})
+                    <i className="adm-dot" data-p={p.nivel} />
+                    {p.label} ({countByPriority[p.label] || 0})
                   </button>
                 ))}
               </div>
             </div>
+
           </>
         )}
 
-        {activeTab === 'agenda' && (
-          <div className="glass" style={{ padding: '30px', marginBottom: '30px' }}>
-            <h3 style={{ color: '#3b82f6', marginBottom: '20px' }}>📅 Agenda de Serviços</h3>
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))', gap: '20px' }}>
-              {/* Hoje */}
-              <div className="glass" style={{ padding: '20px', background: 'rgba(59, 130, 246, 0.05)' }}>
-                <h4 style={{ borderBottom: '1px solid #333', paddingBottom: '10px', marginBottom: '15px' }}>Hoje</h4>
-                {atendimentos.filter(a => a.dataAgendamento && a.dataAgendamento.startsWith(new Date().toISOString().split('T')[0])).length === 0 ? (
-                  <p style={{ color: '#666', fontSize: '0.9rem' }}>Nenhum agendamento para hoje.</p>
-                ) : (
-                  atendimentos.filter(a => a.dataAgendamento && a.dataAgendamento.startsWith(new Date().toISOString().split('T')[0]))
-                    .map(a => (
-                      <div key={a.id} style={{ padding: '10px', background: '#111', borderRadius: '8px', marginBottom: '10px', borderLeft: '3px solid #3b82f6' }}>
-                        <p style={{ margin: 0, fontWeight: 'bold' }}>{a.dataAgendamento.split('T')[1]} - {a.nome}</p>
-                        <p style={{ margin: 0, fontSize: '0.8rem', color: '#aaa' }}>{a.placa} • {a.servicoDesejado}</p>
-                      </div>
-                    ))
-                )}
+        {activeTab === 'agenda' && (() => {
+          // data local (Brasília), não UTC — toISOString() virava o dia às 21h
+          const _n = new Date();
+          const hojeStr = `${_n.getFullYear()}-${String(_n.getMonth() + 1).padStart(2, '0')}-${String(_n.getDate()).padStart(2, '0')}`;
+          const isDataISO = (v) => /^\d{4}-\d{2}-\d{2}/.test(v || '');
+          const listaHoje = atendimentos
+            .filter(a => isDataISO(a.dataAgendamento) && a.dataAgendamento.startsWith(hojeStr))
+            .sort((x, y) => x.dataAgendamento.localeCompare(y.dataAgendamento));
+          // futuros por data; pedidos "Fora de Horário: ..." (sem data) vão no fim
+          const proxTodos = atendimentos
+            .filter(a => a.dataAgendamento && (isDataISO(a.dataAgendamento) ? a.dataAgendamento > hojeStr + 'T23:59' : true))
+            .sort((x, y) => {
+              const ix = isDataISO(x.dataAgendamento), iy = isDataISO(y.dataAgendamento);
+              if (ix !== iy) return ix ? -1 : 1;
+              return ix ? x.dataAgendamento.localeCompare(y.dataAgendamento) : y.id - x.id;
+            });
+          const listaProx = proxTodos.slice(0, 5);
+          const proxResto = proxTodos.length - listaProx.length;
+          const dataExtenso = new Date().toLocaleDateString('pt-BR', { weekday: 'long', day: 'numeric', month: 'long' }).toUpperCase();
+          const vazio = (txt) => (
+            <div className="adm-empty">{ADM_ICONS.calendar}<span>{txt}</span></div>
+          );
+          return (
+            <div className="adm-agenda">
+              <div className="adm-agenda-head">
+                <small className="adm-kicker">{dataExtenso}</small>
+                <h3 className="adm-agenda-title">Agenda do dia</h3>
               </div>
-              {/* Próximos 7 dias */}
-              <div className="glass" style={{ padding: '20px' }}>
-                <h4 style={{ borderBottom: '1px solid #333', paddingBottom: '10px', marginBottom: '15px' }}>Próximos Agendamentos</h4>
-                {atendimentos.filter(a => a.dataAgendamento && a.dataAgendamento > new Date().toISOString().split('T')[0] + 'T23:59').slice(0, 5).map(a => (
-                  <div key={a.id} style={{ padding: '10px', background: '#111', borderRadius: '8px', marginBottom: '10px', borderLeft: '3px solid #666' }}>
-                    <p style={{ margin: 0, fontWeight: 'bold' }}>{new Date(a.dataAgendamento).toLocaleDateString('pt-BR')} {a.dataAgendamento.split('T')[1]}</p>
-                    <p style={{ margin: 0, fontSize: '0.8rem', color: '#aaa' }}>{a.nome} - {a.placa}</p>
-                  </div>
-                ))}
+              <div className="adm-agenda-grid">
+                <div className="adm-card">
+                  <h4 className="adm-card-title adm-card-title-line">Hoje · {listaHoje.length}</h4>
+                  {listaHoje.length === 0 ? vazio('Nenhum agendamento para hoje') : listaHoje.map(a => (
+                    <div key={a.id} className="adm-ag-row">
+                      <span className="adm-ag-time">{a.dataAgendamento.split('T')[1]}</span>
+                      <div className="adm-ag-main">
+                        <div className="adm-ag-name">{a.nome}</div>
+                        <div className="adm-ag-sub">{[a.servicoDesejado, a.placa].filter(Boolean).join(' • ')}</div>
+                      </div>
+                      {a.status && <span className="adm-ag-status"><i className="adm-dot" />{a.status}</span>}
+                    </div>
+                  ))}
+                </div>
+                <div className="adm-card">
+                  <h4 className="adm-card-title adm-card-title-line">Próximos · {proxTodos.length}</h4>
+                  {listaProx.length === 0 ? vazio('Nenhum agendamento futuro') : listaProx.map(a => (
+                    <div key={a.id} className="adm-ag-row">
+                      {isDataISO(a.dataAgendamento) ? (
+                        <span className="adm-ag-time">
+                          {a.dataAgendamento.slice(0, 10).split('-').reverse().join('/')}
+                          <small>{a.dataAgendamento.split('T')[1]}</small>
+                        </span>
+                      ) : (
+                        <span className="adm-ag-time" title={a.dataAgendamento}>
+                          Fora de horário
+                          <small>{String(a.dataAgendamento).replace(/^Fora de Hor[áa]rio:\s*/i, '')}</small>
+                        </span>
+                      )}
+                      <div className="adm-ag-main">
+                        <div className="adm-ag-name">{a.nome}</div>
+                        <div className="adm-ag-sub">{[a.servicoDesejado, a.placa].filter(Boolean).join(' • ')}</div>
+                      </div>
+                      {a.status && <span className="adm-ag-status"><i className="adm-dot" />{a.status}</span>}
+                    </div>
+                  ))}
+                  {proxResto > 0 && <div className="adm-ag-more">+{proxResto} {proxResto === 1 ? 'outro agendado' : 'outros agendados'}</div>}
+                </div>
               </div>
             </div>
-          </div>
-        )}
+          );
+        })()}
 
         {activeTab === 'depoimentos' && (
-          <div className="glass" style={{ padding: '30px', marginBottom: '30px' }}>
-            <h3 style={{ color: '#f59e0b', marginBottom: '20px' }}>⭐ Moderação de Depoimentos</h3>
+          <div className="adm-card">
+            <h3 className="adm-card-title adm-card-title-line">⭐ Moderação de Depoimentos</h3>
             {depoimentos.length === 0 ? (
-              <p style={{ color: '#aaa' }}>Nenhum depoimento recebido ainda.</p>
+              <p className="adm-card-desc">Nenhum depoimento recebido ainda.</p>
             ) : (
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))', gap: '20px' }}>
+              <div className="adm-dep-grid">
                 {depoimentos.map(d => (
-                  <div key={d.id} className="glass" style={{ padding: '20px', background: d.aprovado ? 'rgba(74, 222, 128, 0.05)' : 'rgba(245, 158, 11, 0.05)' }}>
-                    <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '10px' }}>
-                      <span style={{ color: '#f59e0b' }}>{'★'.repeat(d.estrelas)}</span>
-                      <span style={{ fontSize: '0.7rem', color: '#666' }}>{new Date(d.created_at).toLocaleDateString('pt-BR')}</span>
+                  <div key={d.id} className={`adm-dep${d.aprovado ? ' ok' : ''}`}>
+                    <div className="adm-dep-top">
+                      <span className="adm-dep-stars">{'★'.repeat(d.estrelas)}</span>
+                      <span className="adm-dep-date">{new Date(d.created_at).toLocaleDateString('pt-BR')}</span>
                     </div>
-                    <p style={{ fontStyle: 'italic', fontSize: '0.9rem', marginBottom: '15px' }}>"{d.comentario}"</p>
-                    <p style={{ fontWeight: 'bold', margin: 0 }}>{d.nome}</p>
-                    <div style={{ display: 'flex', gap: '8px', marginTop: '20px', flexWrap: 'wrap' }}>
-                      <button 
+                    <p className="adm-dep-text">"{d.comentario}"</p>
+                    <p className="adm-dep-name">{d.nome}</p>
+                    <div className="adm-dep-acts">
+                      <button
                         onClick={() => handleModeracaoDepoimento(d.id, !d.aprovado)}
-                        style={{ flex: 1, padding: '8px', borderRadius: '6px', border: 'none', background: d.aprovado ? '#666' : '#4ade80', color: '#000', fontWeight: 'bold', cursor: 'pointer', minWidth: '80px' }}
+                        className={`adm-dep-btn ${d.aprovado ? 'adm-dep-hide' : 'adm-dep-approve'}`}
                       >
                         {d.aprovado ? 'Ocultar' : 'Aprovar'}
                       </button>
-                      
+
                       {!d.aprovado && (
-                        <button 
+                        <button
                           onClick={() => handleAIFix(d.id, d.comentario)}
                           disabled={aiLoading[d.id]}
-                          style={{ flex: 1, padding: '8px', borderRadius: '6px', border: 'none', background: '#8b5cf6', color: '#fff', fontWeight: 'bold', cursor: aiLoading[d.id] ? 'wait' : 'pointer', minWidth: '120px' }}
+                          className="adm-dep-btn adm-dep-ai"
                         >
                           {aiLoading[d.id] ? '✨ Corrigindo...' : '✨ Corrigir com IA'}
                         </button>
                       )}
 
-                      <button 
+                      <button
                         onClick={() => handleDeleteDepoimento(d.id)}
-                        style={{ padding: '8px 12px', borderRadius: '6px', border: '1px solid #ef4444', background: 'transparent', color: '#ef4444', cursor: 'pointer' }}
+                        className="adm-dep-del"
                         title="Excluir"
                       >
                         🗑️
@@ -910,9 +878,7 @@ const AdminDashboard = ({ initialTab = 'atendimentos', initialSubTab = 'diario' 
 
         {activeTab === 'fluxo_caixa' && (
           <ErrorBoundary moduleName="Fluxo de Caixa">
-            <div className="glass" style={{ padding: '30px', marginBottom: '30px' }}>
-              <FluxoCaixa initialSubTab={urlSubTab} />
-            </div>
+            <FluxoCaixa initialSubTab={urlSubTab} />
           </ErrorBoundary>
         )}
         {activeTab === 'gastos_fixos' && (
@@ -921,136 +887,94 @@ const AdminDashboard = ({ initialTab = 'atendimentos', initialSubTab = 'diario' 
           </ErrorBoundary>
         )}
         {activeTab === 'dre' && (
-          <ErrorBoundary moduleName="DRE — Demonstrativo">
-            <div className="glass" style={{ padding: '30px', marginBottom: '30px' }}>
-              <DREManager />
-            </div>
+          <ErrorBoundary moduleName="DRE">
+            <DREManager />
           </ErrorBoundary>
         )}
         {activeTab === 'planejamento' && (
           <ErrorBoundary moduleName="Metas & Planejamento">
-            <div className="glass" style={{ padding: '30px', marginBottom: '30px' }}>
-              <PlanejamentoManager />
-            </div>
+            <PlanejamentoManager />
           </ErrorBoundary>
         )}
         {activeTab === 'mecanicos' && (
           <ErrorBoundary moduleName="Mecânicos">
-            <div className="glass" style={{ padding: '30px', marginBottom: '30px' }}>
-              <MecanicosManager />
-            </div>
+            <MecanicosManager />
           </ErrorBoundary>
         )}
         {activeTab === 'logs' && <LogsSistemaView />}
 
-        {(activeTab === 'atendimentos' || activeTab === 'agenda') && (
-          <div className="glass" style={{ overflowX: 'auto', padding: '0', borderRadius: '12px' }}>
+{(activeTab === 'atendimentos' || activeTab === 'agenda') && (
+          <div className="adm-tablewrap">
             {loading ? (
-              <p style={{ padding: '30px', textAlign: 'center' }}>Carregando dados...</p>
+              <p className="adm-empty">Carregando dados...</p>
             ) : (
-            <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left' }}>
+            <table className="adm-table">
               <thead>
-                <tr style={{ background: 'var(--bg-elev)', borderBottom: '2px solid var(--hairline)' }}>
-                  <th style={{ padding: '15px' }}>Prioridade</th>
-                  <th style={{ padding: '15px' }}>Cliente / Veículo</th>
-                  <th style={{ padding: '15px' }}>Serviço / Mecânico</th>
-                  <th style={{ padding: '15px' }}>Valor (R$)</th>
-                  <th style={{ padding: '15px' }}>Pagamento</th>
-                  <th style={{ padding: '15px' }}>Status</th>
-                  <th style={{ padding: '15px' }}>Ações</th>
+                <tr>
+                  <th>Prioridade</th>
+                  <th>Cliente / Veículo</th>
+                  <th>Serviço / Mecânico</th>
+                  <th>Valor</th>
+                  <th>Pagamento</th>
+                  <th>Status</th>
+                  <th>Ações</th>
                 </tr>
               </thead>
               <tbody>
                 {filteredData.length === 0 ? (
-                  <tr><td colSpan="7" style={{ padding: '20px', textAlign: 'center' }}>Nenhum registro encontrado.</td></tr>
+                  <tr><td colSpan="7" className="adm-empty-cell">Nenhum registro encontrado.</td></tr>
                 ) : filteredData.map(item => {
                   const agendamentoFormatado = item.dataAgendamento ? (item.dataAgendamento.includes('Fora') ? item.dataAgendamento : new Date(item.dataAgendamento).toLocaleString('pt-BR').slice(0, 16)) : 'Apenas Orçamento';
 
                   return (
-                     <tr key={item.id} style={{ 
-                      borderBottom: '1px solid rgba(255,255,255,0.03)',
-                      transition: 'background 0.2s',
-                    }}
-                    onMouseEnter={(e) => e.currentTarget.style.background = 'rgba(255,255,255,0.01)'}
-                    onMouseLeave={(e) => e.currentTarget.style.background = 'transparent'}
-                    >
-                      <td style={{ padding: '20px 15px' }}>
-                        <span style={{
-                          padding: '4px 10px', borderRadius: '6px', fontSize: '0.75rem',
-                          fontWeight: 'bold', whiteSpace: 'nowrap',
-                          background: item.prioridade.bg, color: item.prioridade.cor,
-                          border: `1px solid ${item.prioridade.cor}33`
-                        }}>
-                          {item.prioridade.icone} {item.prioridade.label}
+                    <tr key={item.id}>
+                      <td>
+                        <span className="adm-pill">
+                          <i className="adm-dot" data-p={item.prioridade.nivel} />
+                          {item.prioridade.label}
                         </span>
                       </td>
-                      <td style={{ padding: '20px 15px' }}>
-                        <div style={{ fontWeight: '700', fontSize: '1rem', color: '#fff', marginBottom: '4px' }}>{item.nome}</div>
-                        <div style={{ fontSize: '0.8rem', color: '#888', display: 'flex', gap: '8px', alignItems: 'center', marginBottom: '8px' }}>
-                          <span style={{ background: 'rgba(255,255,255,0.05)', padding: '2px 6px', borderRadius: '4px', color: '#ccc', fontWeight: 'bold' }}>{item.placa}</span>
-                          <span>•</span>
+                      <td>
+                        <div className="adm-name">{item.nome}</div>
+                        <div className="adm-meta">
+                          <span className="adm-plate">{item.placa}</span>
                           <span>{new Date(item.dataHora).toLocaleDateString('pt-BR')}</span>
                         </div>
-                        <div style={{ display: 'flex', gap: '12px', alignItems: 'center' }}>
-                          <a href={`https://wa.me/55${item.whatsapp.replace(/\D/g,'')}`} target="_blank" rel="noreferrer" style={{ color: '#4ade80', textDecoration: 'none', fontSize: '0.75rem', fontWeight: '600', transition: 'opacity 0.2s' }} onMouseEnter={e => e.target.style.opacity = 0.8} onMouseLeave={e => e.target.style.opacity = 1}>🟢 WhatsApp</a>
-                          <button onClick={() => setSelectedPlacaForView(item.placa)} style={{ background: 'transparent', border: 'none', color: '#f59e0b', cursor: 'pointer', fontSize: '0.75rem', fontWeight: '600', padding: 0, transition: 'opacity 0.2s' }} onMouseEnter={e => e.target.style.opacity = 0.8} onMouseLeave={e => e.target.style.opacity = 1}>🔍 Veículo</button>
-                          <button onClick={() => setHistoryFilter(item.placa)} style={{ background: 'transparent', border: 'none', color: '#3b82f6', cursor: 'pointer', fontSize: '0.75rem', fontWeight: '600', padding: 0, transition: 'opacity 0.2s' }} onMouseEnter={e => e.target.style.opacity = 0.8} onMouseLeave={e => e.target.style.opacity = 1}>📋 Histórico</button>
+                        <div className="adm-links">
+                          {item.whatsapp && <a href={`https://wa.me/55${String(item.whatsapp).replace(/\D/g,'')}`} target="_blank" rel="noreferrer" className="adm-link">{ADM_ICONS.whatsapp}WhatsApp</a>}
+                          <button onClick={() => setSelectedPlacaForView(item.placa)} className="adm-link">{ADM_ICONS.car}Veículo</button>
+                          <button onClick={() => setHistoryFilter(item.placa)} className="adm-link">{ADM_ICONS.history}Histórico</button>
                         </div>
                       </td>
-                      <td style={{ padding: '20px 15px' }}>
-                        <div style={{ fontWeight: '600', color: '#fff', fontSize: '0.95rem', marginBottom: '4px' }}>{item.servicoDesejado}</div>
+                      <td>
+                        <div className="adm-name">{item.servicoDesejado}</div>
                         {item.mecanico_nome && (
-                          <div style={{ fontSize: '0.78rem', color: '#f59e0b', margin: '2px 0 4px 0', fontWeight: '600' }}>
-                            👨‍🔧 {item.mecanico_nome} (Comissão: R$ {(parseFloat(item.valor_comissao) || 0).toFixed(2)})
-                          </div>
+                          <>
+                            <div className="adm-mech">{item.mecanico_nome}</div>
+                            <div className="adm-small">Comissão R$ {admBRL(item.valor_comissao)}</div>
+                          </>
                         )}
-                        <div style={{ fontSize: '0.8rem', color: item.dataAgendamento ? '#ef4444' : '#666', display: 'flex', alignItems: 'center', gap: '4px' }}>
-                          <span>🕒</span>
-                          <span>{agendamentoFormatado}</span>
-                        </div>
+                        {item.dataAgendamento ? (
+                          <div className="adm-small adm-when">{ADM_ICONS.clock}<span>{agendamentoFormatado}</span></div>
+                        ) : (
+                          <span className="adm-pill adm-pill-sm">Apenas orçamento</span>
+                        )}
                       </td>
-                      <td style={{ padding: '20px 15px' }}>
-                        <div style={{ 
-                          display: 'flex', 
-                          alignItems: 'center', 
-                          gap: '6px', 
-                          background: 'rgba(255,255,255,0.02)', 
-                          padding: '6px 12px', 
-                          borderRadius: '8px', 
-                          border: '1px solid rgba(255,255,255,0.05)', 
-                          width: 'fit-content',
-                          transition: 'all 0.2s ease'
-                        }}>
-                          <span style={{ color: '#4ade80', fontSize: '0.85rem', fontWeight: 'bold' }}>R$</span>
-                          <input 
+                      <td>
+                        <label className="adm-val">
+                          <span className="adm-val-text">R$ {admBRL(item.valor_total)}</span>
+                          <input
                             key={item.id + '_' + (item.valor_total || 0)}
-                            type="number" 
+                            type="number"
                             defaultValue={item.valor_total}
-                            style={{ 
-                              width: '75px', 
-                              background: 'transparent', 
-                              color: '#4ade80', 
-                              border: 'none', 
-                              fontWeight: '700',
-                              fontSize: '1rem',
-                              outline: 'none',
-                              textAlign: 'left',
-                            }}
-                            onFocus={(e) => {
-                              e.currentTarget.parentElement.style.borderColor = '#4ade80';
-                              e.currentTarget.parentElement.style.background = 'rgba(74, 222, 128, 0.03)';
-                              e.currentTarget.parentElement.style.boxShadow = '0 0 10px rgba(74, 222, 128, 0.15)';
-                            }}
+                            aria-label="Valor do orçamento"
                             onBlur={(e) => {
-                              e.currentTarget.parentElement.style.borderColor = 'rgba(255,255,255,0.05)';
-                              e.currentTarget.parentElement.style.background = 'rgba(255,255,255,0.02)';
-                              e.currentTarget.parentElement.style.boxShadow = 'none';
                               handleUpdateValor(item.id, e.target.value || 0);
                             }}
                           />
-                        </div>
+                        </label>
                       </td>
-                      <td style={{ padding: '20px 15px' }}>
+                      <td>
                         {(() => {
                           let entradaPaga = 0;
                           let saldoPendente = 0;
@@ -1065,12 +989,10 @@ const AdminDashboard = ({ initialTab = 'atendimentos', initialSubTab = 'diario' 
                           if (item.pago) {
                             return (
                               <div>
-                                <span style={{ background: '#10b98120', color: '#10b981', border: '1px solid #10b981', padding: '4px 10px', borderRadius: '6px', fontSize: '0.78rem', fontWeight: 'bold', display: 'inline-block' }}>
-                                  🟢 Pago
-                                </span>
+                                <span className="adm-pill"><i className="adm-dot" data-pay="ok" />Pago</span>
                                 {item.metodo_pagamento && (
-                                  <span style={{ display: 'block', fontSize: '0.72rem', color: '#aaa', marginTop: '3px' }}>
-                                    {item.metodo_pagamento} • {item.conta_destino || ''}
+                                  <span className="adm-small adm-pay-meta">
+                                    {item.metodo_pagamento}{item.conta_destino ? ` • ${item.conta_destino}` : ''}
                                   </span>
                                 )}
                               </div>
@@ -1079,244 +1001,72 @@ const AdminDashboard = ({ initialTab = 'atendimentos', initialSubTab = 'diario' 
 
                           if (entradaPaga > 0 && saldoPendente > 0) {
                             return (
-                              <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
-                                <span style={{ background: '#3b82f620', color: '#60a5fa', border: '1px solid #3b82f6', padding: '4px 8px', borderRadius: '6px', fontSize: '0.75rem', fontWeight: 'bold' }}>
-                                  🟢 Entrada: R$ {entradaPaga.toFixed(2)}
-                                </span>
-                                <span style={{ fontSize: '0.72rem', color: '#f59e0b', fontWeight: 'bold' }}>
-                                  ⏳ Resta: R$ {saldoPendente.toFixed(2)}
-                                </span>
-                                <button 
-                                  onClick={() => setSelectedForPayment(item)}
-                                  style={{ background: '#f59e0b', border: 'none', color: '#000', padding: '5px 10px', borderRadius: '6px', fontSize: '0.75rem', fontWeight: 'bold', cursor: 'pointer', marginTop: '2px', boxShadow: '0 2px 8px rgba(245, 158, 11, 0.3)' }}
-                                >
-                                  💵 Quitar Saldo
+                              <div className="adm-pay-col">
+                                <span className="adm-pill"><i className="adm-dot" data-pay="pend" />Entrada R$ {admBRL(entradaPaga)}</span>
+                                <span className="adm-small">Resta R$ {admBRL(saldoPendente)}</span>
+                                <button onClick={() => setSelectedForPayment(item)} className="adm-btn-mini">
+                                  Quitar saldo
                                 </button>
                               </div>
                             );
                           }
 
                           return (
-                            <button 
-                              onClick={() => setSelectedForPayment(item)}
-                              style={{ background: 'rgba(245, 158, 11, 0.15)', border: '1px solid #f59e0b', color: '#f59e0b', padding: '6px 12px', borderRadius: '6px', fontSize: '0.8rem', fontWeight: 'bold', cursor: 'pointer', whiteSpace: 'nowrap' }}
-                            >
-                              💲 Dar Baixa
-                            </button>
+                            <div className="adm-pay-col">
+                              <span className="adm-pill"><i className="adm-dot" data-pay="pend" />Não pago</span>
+                              <button onClick={() => setSelectedForPayment(item)} className="adm-btn-mini">
+                                Dar baixa
+                              </button>
+                            </div>
                           );
                         })()}
                       </td>
-                      <td style={{ padding: '20px 15px', minWidth: '200px' }}>
-                        <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
-                          <select 
-                            value={item.status} 
+                      <td className="adm-act-td">
+                        <div className="adm-act-col">
+                          <select
+                            className="adm-select"
+                            value={item.status}
                             onChange={(e) => handleStatusChange(item.id, e.target.value)}
-                            style={{ 
-                              padding: '8px 12px', 
-                              borderRadius: '8px', 
-                              background: 'rgba(255,255,255,0.02)', 
-                              color: item.status === 'Finalizado' ? '#4ade80' : item.status === 'Agendado' ? '#60a5fa' : '#ef4444', 
-                              border: `1px solid ${item.status === 'Finalizado' ? 'rgba(74,222,128,0.2)' : item.status === 'Agendado' ? 'rgba(59,130,246,0.2)' : 'rgba(239,68,68,0.2)'}`,
-                              fontSize: '0.85rem', 
-                              width: '100%', 
-                              fontWeight: '600',
-                              cursor: 'pointer',
-                              outline: 'none',
-                              transition: 'all 0.2s'
-                            }}
                           >
-                            <option value="Pendente" style={{ color: '#ef4444', background: '#111' }}>Pendente</option>
-                            <option value="Agendado" style={{ color: '#60a5fa', background: '#111' }}>Agendado</option>
-                            <option value="Finalizado" style={{ color: '#4ade80', background: '#111' }}>Finalizado</option>
+                            <option value="Pendente">Pendente</option>
+                            <option value="Agendado">Agendado</option>
+                            <option value="Finalizado">Finalizado</option>
                           </select>
-   
+
                           {item.status !== 'Finalizado' && (() => {
                             const { passo, ponto } = parseProgresso(item.status, item.avaliacaoSite);
                             return (
-                              <div style={{ 
-                                padding: '10px', 
-                                background: 'rgba(255,255,255,0.01)', 
-                                borderRadius: '8px', 
-                                border: '1px solid rgba(255,255,255,0.03)',
-                                display: 'flex',
-                                flexDirection: 'column',
-                                gap: '6px'
-                              }}>
-                                <select 
-                                  value={passo} 
+                              <div className="adm-progress">
+                                <select
+                                  className="adm-select adm-select-sm"
+                                  value={passo}
                                   onChange={(e) => handleProgressChange(item.id, parseInt(e.target.value, 10), ponto)}
-                                  style={{ width: '100%', padding: '6px', background: '#111', color: '#fff', border: '1px solid rgba(255,255,255,0.05)', borderRadius: '6px', fontSize: '0.75rem' }}
                                 >
-                                  <option value="0">0 - Recebido 🚗💥</option>
-                                  <option value="1">1 - Diagnóstico 🚗🔧</option>
-                                  <option value="2">2 - Manutenção 🚗⚙️</option>
-                                  <option value="3">3 - Fase Final 🚗✨</option>
+                                  <option value="0">0 - Recebido</option>
+                                  <option value="1">1 - Diagnóstico</option>
+                                  <option value="2">2 - Manutenção</option>
+                                  <option value="3">3 - Fase final</option>
                                 </select>
-   
-                                <input 
-                                  type="text" 
+
+                                <input
+                                  type="text"
+                                  className="adm-input adm-input-sm"
                                   defaultValue={ponto}
                                   onBlur={(e) => handleProgressChange(item.id, passo, e.target.value)}
                                   placeholder="Nome da etapa..."
-                                  style={{ width: '100%', padding: '6px', background: '#111', color: '#fff', border: '1px solid rgba(255,255,255,0.05)', borderRadius: '6px', fontSize: '0.75rem' }}
                                 />
                               </div>
                             );
                           })()}
                         </div>
                       </td>
-                      <td style={{ padding: '20px 15px' }}>
-                        <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
-                          <button 
-                            onClick={() => setSelectedForEdit(item)} 
-                            style={{ 
-                              background: 'rgba(245, 158, 11, 0.08)', 
-                              color: '#f59e0b', 
-                              border: '1px solid rgba(245, 158, 11, 0.15)', 
-                              width: '36px',
-                              height: '36px',
-                              borderRadius: '50%', 
-                              display: 'flex',
-                              alignItems: 'center',
-                              justifyContent: 'center',
-                              cursor: 'pointer',
-                              fontSize: '0.95rem',
-                              transition: 'all 0.2s',
-                            }}
-                            onMouseEnter={(e) => {
-                              e.currentTarget.style.background = '#f59e0b';
-                              e.currentTarget.style.color = '#000';
-                              e.currentTarget.style.transform = 'translateY(-2px)';
-                            }}
-                            onMouseLeave={(e) => {
-                              e.currentTarget.style.background = 'rgba(245, 158, 11, 0.08)';
-                              e.currentTarget.style.color = '#f59e0b';
-                              e.currentTarget.style.transform = 'translateY(0)';
-                            }}
-                            title="Editar Orçamento / Mecânico / Comissão"
-                          >
-                            ✏️
-                          </button>
-                          <button 
-                            onClick={() => setSelectedForUpdate(item)} 
-                            style={{ 
-                              background: 'rgba(59, 130, 246, 0.08)', 
-                              color: '#60a5fa', 
-                              border: '1px solid rgba(59, 130, 246, 0.15)', 
-                              width: '36px',
-                              height: '36px',
-                              borderRadius: '50%', 
-                              display: 'flex',
-                              alignItems: 'center',
-                              justifyContent: 'center',
-                              cursor: 'pointer',
-                              fontSize: '0.95rem',
-                              transition: 'all 0.2s',
-                            }}
-                            onMouseEnter={(e) => {
-                              e.currentTarget.style.background = '#3b82f6';
-                              e.currentTarget.style.color = '#fff';
-                              e.currentTarget.style.transform = 'translateY(-2px)';
-                            }}
-                            onMouseLeave={(e) => {
-                              e.currentTarget.style.background = 'rgba(59, 130, 246, 0.08)';
-                              e.currentTarget.style.color = '#60a5fa';
-                              e.currentTarget.style.transform = 'translateY(0)';
-                            }}
-                            title="Atualizar status com foto"
-                          >
-                            📸
-                          </button>
-                          <button 
-                            onClick={() => setSelectedClientForPDF(item)} 
-                            style={{ 
-                              background: 'rgba(220, 39, 67, 0.08)', 
-                              color: '#f87171', 
-                              border: '1px solid rgba(220, 39, 67, 0.15)', 
-                              width: '36px',
-                              height: '36px',
-                              borderRadius: '50%', 
-                              display: 'flex',
-                              alignItems: 'center',
-                              justifyContent: 'center',
-                              cursor: 'pointer',
-                              fontSize: '0.95rem',
-                              transition: 'all 0.2s',
-                            }}
-                            onMouseEnter={(e) => {
-                              e.currentTarget.style.background = '#e10600';
-                              e.currentTarget.style.color = '#fff';
-                              e.currentTarget.style.transform = 'translateY(-2px)';
-                            }}
-                            onMouseLeave={(e) => {
-                              e.currentTarget.style.background = 'rgba(220, 39, 67, 0.08)';
-                              e.currentTarget.style.color = '#f87171';
-                              e.currentTarget.style.transform = 'translateY(0)';
-                            }}
-                            title="Gerar PDF"
-                          >
-                            📄
-                          </button>
-                          <button 
-                            onClick={() => setSelectedForInvoice(item)} 
-                            style={{ 
-                              background: 'rgba(16, 185, 129, 0.08)', 
-                              color: '#34d399', 
-                              border: '1px solid rgba(16, 185, 129, 0.15)', 
-                              width: '36px',
-                              height: '36px',
-                              borderRadius: '50%', 
-                              display: 'flex',
-                              alignItems: 'center',
-                              justifyContent: 'center',
-                              cursor: 'pointer',
-                              fontSize: '0.95rem',
-                              transition: 'all 0.2s',
-                            }}
-                            onMouseEnter={(e) => {
-                              e.currentTarget.style.background = '#10b981';
-                              e.currentTarget.style.color = '#fff';
-                              e.currentTarget.style.transform = 'translateY(-2px)';
-                            }}
-                            onMouseLeave={(e) => {
-                              e.currentTarget.style.background = 'rgba(16, 185, 129, 0.08)';
-                              e.currentTarget.style.color = '#34d399';
-                              e.currentTarget.style.transform = 'translateY(0)';
-                            }}
-                            title="Emitir NF"
-                          >
-                            🧾
-                          </button>
-                          <button 
-                            onClick={() => handleDeleteAtendimento(item.id)} 
-                            style={{ 
-                              background: 'rgba(239, 68, 68, 0.04)', 
-                              color: '#ef4444', 
-                              border: '1px solid rgba(239, 68, 68, 0.1)', 
-                              width: '36px',
-                              height: '36px',
-                              borderRadius: '50%', 
-                              display: 'flex',
-                              alignItems: 'center',
-                              justifyContent: 'center',
-                              cursor: 'pointer',
-                              fontSize: '0.95rem',
-                              transition: 'all 0.2s',
-                            }}
-                            onMouseEnter={(e) => {
-                              e.currentTarget.style.background = '#ef4444';
-                              e.currentTarget.style.color = '#fff';
-                              e.currentTarget.style.transform = 'translateY(-2px)';
-                            }}
-                            onMouseLeave={(e) => {
-                              e.currentTarget.style.background = 'rgba(239, 68, 68, 0.04)';
-                              e.currentTarget.style.color = '#ef4444';
-                              e.currentTarget.style.transform = 'translateY(0)';
-                            }}
-                            title="Apagar"
-                          >
-                            🗑️
-                          </button>
+                      <td>
+                        <div className="adm-acts">
+                          <button className="adm-ico" onClick={() => setSelectedForEdit(item)} title="Editar orçamento / mecânico / comissão" aria-label="Editar orçamento, mecânico e comissão">{ADM_ICONS.edit}</button>
+                          <button className="adm-ico" onClick={() => setSelectedForUpdate(item)} title="Atualizar status com foto" aria-label="Atualizar status com foto">{ADM_ICONS.camera}</button>
+                          <button className="adm-ico" onClick={() => setSelectedClientForPDF(item)} title="Gerar PDF" aria-label="Gerar PDF">{ADM_ICONS.pdf}</button>
+                          <button className="adm-ico" onClick={() => setSelectedForInvoice(item)} title="Emitir NF" aria-label="Emitir nota fiscal">{ADM_ICONS.invoice}</button>
+                          <button className="adm-ico adm-ico-del" onClick={() => handleDeleteAtendimento(item.id)} title="Apagar" aria-label="Apagar orçamento">{ADM_ICONS.trash}</button>
                         </div>
                       </td>
                     </tr>
@@ -1327,6 +1077,7 @@ const AdminDashboard = ({ initialTab = 'atendimentos', initialSubTab = 'diario' 
           )}
         </div>
         )}
+
 
       {selectedClientForPDF && (
         <PDFGenerator 

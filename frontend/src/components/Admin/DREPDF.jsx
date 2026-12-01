@@ -391,8 +391,8 @@ export const DREPDF = ({ dreData, emitidoPor = 'Gestão Kairós' }) => {
         {/* Seção dos Sócios */}
         <Text style={styles.sectionTitle}>Movimentações dos Sócios no Período</Text>
         <View style={styles.sociosContainer}>
-          {['Rafael', 'Thaís', 'Ákysa'].map((nome) => {
-            const data = socios[nome] || { proLabore: 0, distribuicao: 0, aporte: 0 };
+          {Array.from(new Set(['Rafael', 'Thaís', 'Ákysa', ...Object.keys(socios || {})])).map((nome) => {
+            const data = socios?.[nome] || { proLabore: 0, distribuicao: 0, aporte: 0 };
             return (
               <View style={styles.socioCard} key={nome}>
                 <Text style={styles.socioName}>{nome}</Text>

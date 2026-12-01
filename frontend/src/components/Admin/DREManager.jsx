@@ -1,13 +1,13 @@
-import React, { useState, useEffect, useMemo, useCallback } from 'react';
+import { useState, useEffect, useMemo, useCallback } from 'react';
+import { createPortal } from 'react-dom';
+import './dre.css';
 import { supabase } from '../../lib/supabase';
 import { pdf } from '@react-pdf/renderer';
 import { DREPDF } from './DREPDF';
 import PlanejamentoManager from './PlanejamentoManager';
 import {
   CATEGORIAS_DRE,
-  LISTA_SOCIOS,
   calcularDRE,
-  sugerirClassificacao,
   calcularAnaliseHorizontal,
   calcularComparativoAnual
 } from '../../lib/dreCalculator';
@@ -27,6 +27,11 @@ const formatCurrency = (val) => {
   return (parseFloat(val) || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
 };
 
+const formatPercent = (val) => {
+  const num = parseFloat(val) || 0;
+  return num.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + '%';
+};
+
 export const DREManager = () => {
   // Estado de Período
   const [selectedMonth, setSelectedMonth] = useState(() => {
@@ -34,6 +39,9 @@ export const DREManager = () => {
     return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
   });
   const [viewMode, setViewMode] = useState('mensal'); // 'mensal' | 'anual'
+
+  // Aba ativa estilo PNBOX: 'relatorios' | 'projecao_anual' | 'graficos' | 'planejamento'
+  const [activeTab, setActiveTab] = useState('relatorios');
 
   // Dados brutos
   const [orcamentos, setOrcamentos] = useState([]);
@@ -44,11 +52,27 @@ export const DREManager = () => {
   const [fechamento, setFechamento] = useState(null);
   const [loading, setLoading] = useState(true);
 
-  // Estados de UI
-  const [expandedRows, setExpandedRows] = useState({ '1': true, '4': true, '6': true });
+  // Accordion de Cards (estilo PNBOX: 1 a 8)
+  const [expandedCards, setExpandedCards] = useState({
+    '1': true,
+    '2': false,
+    '3': false,
+    '4': false,
+    '5': false,
+    '6': false,
+    '7': false,
+    '8': false
+  });
+
+  // Drilldown interno por sub-linha
+  const [expandedSublines, setExpandedSublines] = useState({});
+
+  // Modais
   const [showClassifyModal, setShowClassifyModal] = useState(false);
   const [showAdjustModal, setShowAdjustModal] = useState(false);
+  const [showEscolaModal, setShowEscolaModal] = useState(false);
   const [generatingPdf, setGeneratingPdf] = useState(false);
+  const [pendenciaCats, setPendenciaCats] = useState({});
 
   // Form de Ajuste
   const [novoAjuste, setNovoAjuste] = useState({
@@ -86,6 +110,7 @@ export const DREManager = () => {
       setClassificacoes(classData || []);
       setFechamento(fechData || null);
       setAjustes(ajustData || []);
+      setPendenciaCats({});
     } catch (err) {
       console.warn('Erro ao carregar dados para a DRE:', err);
     } finally {
@@ -101,7 +126,6 @@ export const DREManager = () => {
   const dreResult = useMemo(() => {
     const periodoAlvo = viewMode === 'mensal' ? selectedMonth : selectedMonth.substring(0, 4);
 
-    // Se o mês estiver oficialmente encerrado e tiver dados congelados, usa a foto congelada
     if (viewMode === 'mensal' && fechamento && fechamento.status === 'encerrado' && fechamento.dados_dre) {
       return fechamento.dados_dre;
     }
@@ -115,9 +139,6 @@ export const DREManager = () => {
       mesAno: periodoAlvo
     });
   }, [orcamentos, fluxoCaixa, gastosFixos, classificacoes, ajustes, selectedMonth, viewMode, fechamento]);
-
-  // Sub-abas da DRE: 'dre' | 'atividades' | 'comparativo_anual'
-  const [dreTab, setDreTab] = useState('dre');
 
   // 3. DRE do mês anterior (para Análise Horizontal)
   const dreAnterior = useMemo(() => {
@@ -153,9 +174,43 @@ export const DREManager = () => {
     });
   }, [orcamentos, fluxoCaixa, gastosFixos, classificacoes, ajustes, selectedMonth]);
 
-  // Alternar expansão de linha
-  const toggleRow = (rowId) => {
-    setExpandedRows(prev => ({ ...prev, [rowId]: !prev[rowId] }));
+  const mesesAnuais = useMemo(() => (
+    Array.isArray(comparativoAnual) ? comparativoAnual : (comparativoAnual?.meses || [])
+  ), [comparativoAnual]);
+
+  const totaisAnuais = useMemo(() => {
+    if (comparativoAnual && !Array.isArray(comparativoAnual) && comparativoAnual.totais) {
+      return comparativoAnual.totais;
+    }
+    return mesesAnuais.reduce((acc, m) => ({
+      receitaBruta: acc.receitaBruta + (m.receitaBruta || 0),
+      custosVariaveis: acc.custosVariaveis + (m.custosVariaveis ?? m.custosDiretos ?? 0),
+      margemContribuicao: acc.margemContribuicao + (m.margemContribuicao || 0),
+      despesasFixas: acc.despesasFixas + (m.despesasFixasEstruturais ?? m.despesasOperacionais ?? 0),
+      resultadoOperacional: acc.resultadoOperacional + (m.resultadoOperacional || 0),
+      resultadoFinanceiro: acc.resultadoFinanceiro + (m.resultadoFinanceiro || 0),
+      lucroLiquido: acc.lucroLiquido + (m.lucroLiquido || 0)
+    }), {
+      receitaBruta: 0,
+      custosVariaveis: 0,
+      margemContribuicao: 0,
+      despesasFixas: 0,
+      resultadoOperacional: 0,
+      resultadoFinanceiro: 0,
+      lucroLiquido: 0
+    });
+  }, [comparativoAnual, mesesAnuais]);
+
+  // Alternar expansão de card
+  const toggleCard = (cardId) => {
+    setExpandedCards(prev => ({ ...prev, [cardId]: !prev[cardId] }));
+  };
+
+  const toggleSubline = (key, defaultExpanded = false) => {
+    setExpandedSublines(prev => {
+      const current = prev[key] === undefined ? defaultExpanded : prev[key];
+      return { ...prev, [key]: !current };
+    });
   };
 
   // Navegação de mês
@@ -241,7 +296,7 @@ export const DREManager = () => {
 
     await saveDREClassificacoesBatch(lote);
     loadData();
-    alert(`✓ ${lote.length} lançamentos aprovados e classificados!`);
+    alert('✓ Todas as pendências foram classificadas com base nas sugestões!');
   };
 
   // Criar Ajuste
@@ -302,1401 +357,1515 @@ export const DREManager = () => {
 
   const isEncerrado = fechamento && fechamento.status === 'encerrado';
 
-  return (
-    <div className="dre-container" style={{ paddingBottom: '60px' }}>
-      {/* 1. BARRA SUPERIOR DE CONTROLES */}
-      <div style={{
-        display: 'flex',
-        flexWrap: 'wrap',
-        justifyContent: 'space-between',
-        alignItems: 'center',
-        gap: '16px',
-        marginBottom: '24px',
-        background: '#111116',
-        padding: '16px 20px',
-        borderRadius: '12px',
-        border: '1px solid #22222a'
-      }}>
-        {/* Seletor de Período e Navegação */}
-        <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-          <button
-            onClick={handlePrevMonth}
-            style={{
-              background: '#1a1a22',
-              color: '#fff',
-              border: '1px solid #333',
-              borderRadius: '8px',
-              padding: '8px 12px',
-              cursor: 'pointer',
-              fontWeight: 'bold'
-            }}
-          >
-            ◀
-          </button>
+  // Extração dos Blocos PNBOX
+  const ind = dreResult.indicadores || {};
+  const recBruta = ind.receitaBruta || 0;
+  const recLiquida = ind.receitaLiquida || 0;
+  
+  // Linhas internas da DRE
+  const lRecBruta = (dreResult.linhasDRE || []).find(l => l.id === '1');
+  const lDeducoes = (dreResult.linhasDRE || []).find(l => l.id === '2');
+  const lCustosVar = (dreResult.linhasDRE || []).find(l => l.id === '4');
+  const lDespFixas = (dreResult.linhasDRE || []).find(l => l.id === '6');
+  const lResFin = (dreResult.linhasDRE || []).find(l => l.id === '8');
 
+  const totCustosVariaveis = lCustosVar?.valor || 0;
+  const totCustosFixos = ind.despesasFixasEstruturais || lDespFixas?.valor || 0;
+  const margemContrib = ind.margemContribuicao || 0;
+  const resOperacional = ind.resultadoOperacional || 0;
+  const resFinanceiro = ind.resultadoFinanceiro || 0;
+  const lucroLiq = ind.lucroLiquido || 0;
+  const saldoRetido = ind.saldoLucroRetido || 0;
+  const distLucros = ind.totalDistribuicaoLucros || 0;
+
+  // Percentuais de Análise Vertical (baseados na Receita Total ou Líquida)
+  const percRecBruta = 100.0;
+  const percCustosVar = recBruta > 0 ? (totCustosVariaveis / recBruta) * 100 : 0;
+  const percMargemContrib = recBruta > 0 ? (margemContrib / recBruta) * 100 : 0;
+  const percCustosFixos = recBruta > 0 ? (totCustosFixos / recBruta) * 100 : 0;
+  const percResOperacional = recBruta > 0 ? (resOperacional / recBruta) * 100 : 0;
+  const percLucroLiq = recBruta > 0 ? (lucroLiq / recBruta) * 100 : 0;
+
+  const renderVariacaoHorizontal = (varObj) => {
+    if (!varObj || !varObj.percentual) return null;
+    const positivo = varObj.nominal >= 0;
+    return (
+      <span className={`dre-hvar ${positivo ? 'up' : 'down'}`}>
+        {positivo ? '▲ +' : '▼ '}{varObj.percentual.toFixed(1)}% vs mês ant.
+      </span>
+    );
+  };
+
+  return (
+    <div className="adm dre">
+      <div className="dre-bar">
+        <div className="dre-seg" role="group" aria-label="Período">
+          <button type="button" className="dre-seg-btn" onClick={handlePrevMonth} title="Mês Anterior" aria-label="Mês anterior">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><path d="m15 18-6-6 6-6"/></svg>
+          </button>
           <input
+            className="dre-month"
             type={viewMode === 'mensal' ? 'month' : 'number'}
             value={viewMode === 'mensal' ? selectedMonth : selectedMonth.substring(0, 4)}
             onChange={(e) => setSelectedMonth(e.target.value)}
-            style={{
-              background: '#0a0a0c',
-              color: '#fff',
-              border: '1px solid #dc2743',
-              borderRadius: '8px',
-              padding: '8px 14px',
-              fontSize: '1rem',
-              fontWeight: 'bold',
-              outline: 'none',
-              cursor: 'pointer'
-            }}
           />
-
-          <button
-            onClick={handleNextMonth}
-            style={{
-              background: '#1a1a22',
-              color: '#fff',
-              border: '1px solid #333',
-              borderRadius: '8px',
-              padding: '8px 12px',
-              cursor: 'pointer',
-              fontWeight: 'bold'
-            }}
-          >
-            ▶
+          <button type="button" className="dre-seg-btn" onClick={handleNextMonth} title="Próximo Mês" aria-label="Próximo mês">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><path d="m9 18 6-6-6-6"/></svg>
           </button>
+        </div>
 
-          {/* Toggle Mensal / Anual */}
-          <div style={{ display: 'flex', background: '#0a0a0c', borderRadius: '8px', padding: '3px', border: '1px solid #2a2a35', marginLeft: '6px' }}>
-            <button
-              onClick={() => setViewMode('mensal')}
-              style={{
-                background: viewMode === 'mensal' ? '#dc2743' : 'transparent',
-                color: '#fff',
-                border: 'none',
-                borderRadius: '6px',
-                padding: '6px 14px',
-                fontSize: '0.8rem',
-                fontWeight: '600',
-                cursor: 'pointer'
-              }}
-            >
-              Mensal
-            </button>
-            <button
-              onClick={() => setViewMode('anual')}
-              style={{
-                background: viewMode === 'anual' ? '#dc2743' : 'transparent',
-                color: '#fff',
-                border: 'none',
-                borderRadius: '6px',
-                padding: '6px 14px',
-                fontSize: '0.8rem',
-                fontWeight: '600',
-                cursor: 'pointer'
-              }}
-            >
-              Anual
-            </button>
+        <div className="dre-seg" role="group" aria-label="Visão">
+          <button type="button" className={`dre-seg-btn dre-seg-txt${viewMode === 'mensal' ? ' on' : ''}`} onClick={() => setViewMode('mensal')}>Mensal</button>
+          <button type="button" className={`dre-seg-btn dre-seg-txt${viewMode === 'anual' ? ' on' : ''}`} onClick={() => setViewMode('anual')}>Anual</button>
+        </div>
+
+        <div className="dre-bar-acts">
+          <button type="button" className="adm-btn-ghost" onClick={() => setShowEscolaModal(true)} title="Aprenda a analisar a DRE e seus indicadores">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M4 5a2 2 0 0 1 2-2h13v16H6a2 2 0 0 0-2 2z"/><path d="M4 21V5"/></svg>
+            Guia DRE
+          </button>
+          <button type="button" className="adm-btn-ghost" onClick={handleExportPDF} disabled={generatingPdf} title="Exportar DRE em PDF">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M12 3v12m0 0-4-4m4 4 4-4"/><path d="M4 17v3h16v-3"/></svg>
+            {generatingPdf ? 'Gerando...' : 'PDF'}
+          </button>
+          <button type="button" className="adm-btn-ghost" onClick={() => setShowAdjustModal(true)} title="Lançar Depreciação ou Ajustes">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M4 6h10M18 6h2M4 12h2M10 12h10M4 18h12"/><circle cx="16" cy="6" r="2"/><circle cx="8" cy="12" r="2"/><circle cx="18" cy="18" r="2"/></svg>
+            Ajustes
+          </button>
+        </div>
+
+        {isEncerrado ? (
+          <div className="dre-status">
+            <span className="adm-pill"><span className="adm-dot" />Encerrado</span>
+            <button type="button" className="adm-btn-ghost" onClick={handleReabrirMes} title="Clique para reabrir este mês">Reabrir mês</button>
           </div>
-
-          {/* Badge de Status Oficial */}
-          {isEncerrado ? (
-            <span style={{
-              background: 'rgba(239, 68, 68, 0.15)',
-              color: '#ef4444',
-              border: '1px solid #ef4444',
-              padding: '5px 10px',
-              borderRadius: '6px',
-              fontSize: '0.78rem',
-              fontWeight: 'bold',
-              display: 'flex',
-              alignItems: 'center',
-              gap: '6px'
-            }}>
-              🔒 MÊS ENCERRADO ({fechamento.encerrado_por})
-            </span>
-          ) : (
-            <span style={{
-              background: 'rgba(74, 222, 128, 0.15)',
-              color: '#4ade80',
-              border: '1px solid #4ade80',
-              padding: '5px 10px',
-              borderRadius: '6px',
-              fontSize: '0.78rem',
-              fontWeight: 'bold',
-              display: 'flex',
-              alignItems: 'center',
-              gap: '6px'
-            }}>
-              🟢 EM ABERTO (Apuração em tempo real)
-            </span>
-          )}
-        </div>
-
-        {/* Ações: PDF, Ajustes, Encerramento */}
-        <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-          <button
-            onClick={() => setShowAdjustModal(true)}
-            style={{
-              background: '#1a1a24',
-              color: '#cbd5e1',
-              border: '1px solid #3b3b4f',
-              padding: '8px 14px',
-              borderRadius: '8px',
-              fontSize: '0.85rem',
-              fontWeight: '600',
-              cursor: 'pointer',
-              display: 'flex',
-              alignItems: 'center',
-              gap: '6px'
-            }}
-          >
-            ⚖️ Ajustes Contábeis {ajustes.length > 0 && `(${ajustes.length})`}
-          </button>
-
-          <button
-            onClick={handleExportPDF}
-            disabled={generatingPdf}
-            style={{
-              background: '#1a1a24',
-              color: '#fff',
-              border: '1px solid #dc2743',
-              padding: '8px 16px',
-              borderRadius: '8px',
-              fontSize: '0.85rem',
-              fontWeight: 'bold',
-              cursor: 'pointer',
-              display: 'flex',
-              alignItems: 'center',
-              gap: '6px'
-            }}
-          >
-            {generatingPdf ? 'Gerando...' : '📄 Exportar PDF Oficial'}
-          </button>
-
-          {isEncerrado ? (
-            <button
-              onClick={handleReabrirMes}
-              style={{
-                background: '#2a1a1a',
-                color: '#f87171',
-                border: '1px solid #ef4444',
-                padding: '8px 14px',
-                borderRadius: '8px',
-                fontSize: '0.85rem',
-                fontWeight: 'bold',
-                cursor: 'pointer'
-              }}
-            >
-              🔓 Reabrir Mês
-            </button>
-          ) : (
-            <button
-              onClick={handleFecharMes}
-              style={{
-                background: '#dc2743',
-                color: '#fff',
-                border: 'none',
-                padding: '8px 16px',
-                borderRadius: '8px',
-                fontSize: '0.85rem',
-                fontWeight: 'bold',
-                cursor: 'pointer'
-              }}
-            >
-              🔒 Fechar e Congelar Mês
-            </button>
-          )}
-        </div>
+        ) : (
+          <div className="dre-status">
+            <span className="adm-pill"><span className="adm-dot" data-pay="ok" />Em aberto</span>
+            <button type="button" className="adm-primary" onClick={handleFecharMes} title="Encerrar e congelar a DRE oficial do mês">Fechar mês</button>
+          </div>
+        )}
       </div>
 
-      {/* 2. ALERTA DE PENDÊNCIAS DE CLASSIFICAÇÃO */}
-      {dreResult.pendencias.length > 0 && (
-        <div style={{
-          background: 'rgba(245, 158, 11, 0.1)',
-          borderLeft: '4px solid #f59e0b',
-          borderRadius: '8px',
-          padding: '14px 18px',
-          marginBottom: '22px',
-          display: 'flex',
-          justifyContent: 'space-between',
-          alignItems: 'center',
-          flexWrap: 'wrap',
-          gap: '12px'
-        }}>
-          <div>
-            <span style={{ color: '#f59e0b', fontWeight: 'bold', fontSize: '0.95rem' }}>
-              ⚠️ Existem {dreResult.pendencias.length} lançamentos do caixa pendentes de classificação contábil.
-            </span>
-            <p style={{ color: '#aaa', fontSize: '0.82rem', margin: '4px 0 0 0' }}>
-              Para precisão máxima na DRE, revise os lançamentos não identificados.
-            </p>
-          </div>
-
-          <div style={{ display: 'flex', gap: '8px' }}>
-            <button
-              onClick={() => setShowClassifyModal(true)}
-              style={{
-                background: '#f59e0b',
-                color: '#000',
-                border: 'none',
-                padding: '7px 14px',
-                borderRadius: '6px',
-                fontSize: '0.82rem',
-                fontWeight: 'bold',
-                cursor: 'pointer'
-              }}
-            >
-              Revisar Lançamentos ({dreResult.pendencias.length})
-            </button>
-            <button
-              onClick={handleAprovarSugestoes}
-              style={{
-                background: 'rgba(245, 158, 11, 0.2)',
-                color: '#f59e0b',
-                border: '1px solid #f59e0b',
-                padding: '7px 14px',
-                borderRadius: '6px',
-                fontSize: '0.82rem',
-                fontWeight: 'bold',
-                cursor: 'pointer'
-              }}
-            >
-              Aprovar Sugestões em Lote
-            </button>
-          </div>
-        </div>
-      )}
-
-      {/* 3. CARDS DE INDICADORES EXECUTIVOS (KPIs com Análise Horizontal e Ponto de Equilíbrio) */}
-      <div style={{
-        display: 'grid',
-        gridTemplateColumns: 'repeat(auto-fit, minmax(210px, 1fr))',
-        gap: '14px',
-        marginBottom: '24px'
-      }}>
-        {/* Card 1: Receita Líquida */}
-        <div style={{
-          background: '#111116',
-          border: '1px solid #22222c',
-          borderRadius: '12px',
-          padding: '16px 18px',
-          borderLeft: '4px solid #3b82f6',
-          position: 'relative'
-        }}>
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-            <span style={{ fontSize: '0.72rem', textTransform: 'uppercase', color: '#94a3b8', fontWeight: 'bold' }}>
-              Receita Operacional Líquida
-            </span>
-            {analiseHorizontal?.receitaLiquida && analiseHorizontal.receitaLiquida.percentual !== 0 && (
-              <span style={{
-                fontSize: '0.7rem',
-                fontWeight: 'bold',
-                padding: '2px 6px',
-                borderRadius: '4px',
-                background: analiseHorizontal.receitaLiquida.nominal >= 0 ? 'rgba(16, 185, 129, 0.15)' : 'rgba(239, 68, 68, 0.15)',
-                color: analiseHorizontal.receitaLiquida.nominal >= 0 ? '#10b981' : '#ef4444'
-              }}>
-                {analiseHorizontal.receitaLiquida.nominal >= 0 ? '▲ +' : '▼ '}
-                {analiseHorizontal.receitaLiquida.percentual.toFixed(1)}% vs mês ant.
-              </span>
-            )}
-          </div>
-          <div style={{ fontSize: '1.4rem', fontWeight: '800', color: '#fff', marginTop: '6px' }}>
-            {formatCurrency(dreResult.indicadores.receitaLiquida)}
-          </div>
-          <div style={{ fontSize: '0.75rem', color: '#64748b', marginTop: '4px' }}>
-            Bruta: {formatCurrency(dreResult.indicadores.receitaBruta)}
-          </div>
-        </div>
-
-        {/* Card 2: Margem Bruta */}
-        <div style={{
-          background: '#111116',
-          border: '1px solid #22222c',
-          borderRadius: '12px',
-          padding: '16px 18px',
-          borderLeft: '4px solid #f59e0b'
-        }}>
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-            <span style={{ fontSize: '0.72rem', textTransform: 'uppercase', color: '#94a3b8', fontWeight: 'bold' }}>
-              Lucro Bruto (Margem Bruta)
-            </span>
-            {analiseHorizontal?.lucroBruto && analiseHorizontal.lucroBruto.percentual !== 0 && (
-              <span style={{
-                fontSize: '0.7rem',
-                fontWeight: 'bold',
-                padding: '2px 6px',
-                borderRadius: '4px',
-                background: analiseHorizontal.lucroBruto.nominal >= 0 ? 'rgba(16, 185, 129, 0.15)' : 'rgba(239, 68, 68, 0.15)',
-                color: analiseHorizontal.lucroBruto.nominal >= 0 ? '#10b981' : '#ef4444'
-              }}>
-                {analiseHorizontal.lucroBruto.nominal >= 0 ? '▲ +' : '▼ '}
-                {analiseHorizontal.lucroBruto.percentual.toFixed(1)}%
-              </span>
-            )}
-          </div>
-          <div style={{
-            fontSize: '1.4rem',
-            fontWeight: '800',
-            color: dreResult.indicadores.lucroBruto >= 0 ? '#f59e0b' : '#ef4444',
-            marginTop: '6px'
-          }}>
-            {formatCurrency(dreResult.indicadores.lucroBruto)}
-          </div>
-          <div style={{ fontSize: '0.75rem', color: '#64748b', marginTop: '4px' }}>
-            Margem Bruta: {dreResult.indicadores.margemBrutaPercent.toFixed(1)}%
-          </div>
-        </div>
-
-        {/* Card 3: Ponto de Equilíbrio Operacional */}
-        <div style={{
-          background: '#111116',
-          border: '1px solid #22222c',
-          borderRadius: '12px',
-          padding: '16px 18px',
-          borderLeft: '4px solid #06b6d4'
-        }}>
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-            <span style={{ fontSize: '0.72rem', textTransform: 'uppercase', color: '#94a3b8', fontWeight: 'bold' }}>
-              Ponto de Equilíbrio (Break-Even)
-            </span>
-            {dreResult.indicadores.receitaLiquida >= dreResult.indicadores.pontoEquilibrio && dreResult.indicadores.pontoEquilibrio > 0 ? (
-              <span style={{ fontSize: '0.68rem', fontWeight: 'bold', padding: '2px 6px', borderRadius: '4px', background: 'rgba(16,185,129,0.15)', color: '#10b981' }}>
-                ✓ Coberto
-              </span>
-            ) : (
-              <span style={{ fontSize: '0.68rem', fontWeight: 'bold', padding: '2px 6px', borderRadius: '4px', background: 'rgba(239,68,68,0.15)', color: '#ef4444' }}>
-                Em Aberto
-              </span>
-            )}
-          </div>
-          <div style={{ fontSize: '1.4rem', fontWeight: '800', color: '#06b6d4', marginTop: '6px' }}>
-            {formatCurrency(dreResult.indicadores.pontoEquilibrio)}
-          </div>
-          <div style={{ fontSize: '0.75rem', color: '#64748b', marginTop: '4px' }}>
-            Custos Fixos: {formatCurrency(dreResult.indicadores.despesasFixasEstruturais || 0)}
-          </div>
-        </div>
-
-        {/* Card 4: EBITDA / LAJIDA */}
-        <div style={{
-          background: '#111116',
-          border: '1px solid #22222c',
-          borderRadius: '12px',
-          padding: '16px 18px',
-          borderLeft: '4px solid #8b5cf6'
-        }}>
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-            <span style={{ fontSize: '0.72rem', textTransform: 'uppercase', color: '#94a3b8', fontWeight: 'bold' }}>
-              EBITDA (Resultado Operacional)
-            </span>
-            {analiseHorizontal?.resultadoOperacional && analiseHorizontal.resultadoOperacional.percentual !== 0 && (
-              <span style={{
-                fontSize: '0.7rem',
-                fontWeight: 'bold',
-                padding: '2px 6px',
-                borderRadius: '4px',
-                background: analiseHorizontal.resultadoOperacional.nominal >= 0 ? 'rgba(16, 185, 129, 0.15)' : 'rgba(239, 68, 68, 0.15)',
-                color: analiseHorizontal.resultadoOperacional.nominal >= 0 ? '#10b981' : '#ef4444'
-              }}>
-                {analiseHorizontal.resultadoOperacional.nominal >= 0 ? '▲ +' : '▼ '}
-                {analiseHorizontal.resultadoOperacional.percentual.toFixed(1)}%
-              </span>
-            )}
-          </div>
-          <div style={{
-            fontSize: '1.4rem',
-            fontWeight: '800',
-            color: dreResult.indicadores.resultadoOperacional >= 0 ? '#8b5cf6' : '#ef4444',
-            marginTop: '6px'
-          }}>
-            {formatCurrency(dreResult.indicadores.resultadoOperacional)}
-          </div>
-          <div style={{ fontSize: '0.75rem', color: '#64748b', marginTop: '4px' }}>
-            Margem Operacional: {dreResult.indicadores.margemOperacionalPercent.toFixed(1)}%
-          </div>
-        </div>
-
-        {/* Card 5: Lucro Líquido do Exercício */}
-        <div style={{
-          background: '#111116',
-          border: '1px solid #22222c',
-          borderRadius: '12px',
-          padding: '16px 18px',
-          borderLeft: `4px solid ${dreResult.indicadores.lucroLiquido >= 0 ? '#10b981' : '#dc2626'}`
-        }}>
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-            <span style={{ fontSize: '0.72rem', textTransform: 'uppercase', color: '#94a3b8', fontWeight: 'bold' }}>
-              Lucro Líquido do Exercício
-            </span>
-            {analiseHorizontal?.lucroLiquido && analiseHorizontal.lucroLiquido.percentual !== 0 && (
-              <span style={{
-                fontSize: '0.7rem',
-                fontWeight: 'bold',
-                padding: '2px 6px',
-                borderRadius: '4px',
-                background: analiseHorizontal.lucroLiquido.nominal >= 0 ? 'rgba(16, 185, 129, 0.15)' : 'rgba(239, 68, 68, 0.15)',
-                color: analiseHorizontal.lucroLiquido.nominal >= 0 ? '#10b981' : '#ef4444'
-              }}>
-                {analiseHorizontal.lucroLiquido.nominal >= 0 ? '▲ +' : '▼ '}
-                {analiseHorizontal.lucroLiquido.percentual.toFixed(1)}%
-              </span>
-            )}
-          </div>
-          <div style={{
-            fontSize: '1.4rem',
-            fontWeight: '800',
-            color: dreResult.indicadores.lucroLiquido >= 0 ? '#10b981' : '#ef4444',
-            marginTop: '6px'
-          }}>
-            {formatCurrency(dreResult.indicadores.lucroLiquido)}
-          </div>
-          <div style={{ fontSize: '0.75rem', color: '#64748b', marginTop: '4px' }}>
-            Margem Líquida: {dreResult.indicadores.margemLiquidaPercent.toFixed(1)}%
-          </div>
-        </div>
-
-        {/* Card 6: Saldo Retido vs Sócios */}
-        <div style={{
-          background: '#111116',
-          border: '1px solid #22222c',
-          borderRadius: '12px',
-          padding: '16px 18px',
-          borderLeft: '4px solid #a855f7'
-        }}>
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-            <span style={{ fontSize: '0.72rem', textTransform: 'uppercase', color: '#94a3b8', fontWeight: 'bold' }}>
-              Lucro Retido na Oficina
-            </span>
-            <span style={{ fontSize: '0.68rem', fontWeight: 'bold', padding: '2px 6px', borderRadius: '4px', background: 'rgba(168,85,247,0.15)', color: '#c084fc' }}>
-              Patrimonial
-            </span>
-          </div>
-          <div style={{
-            fontSize: '1.4rem',
-            fontWeight: '800',
-            color: dreResult.indicadores.saldoLucroRetido >= 0 ? '#a855f7' : '#ef4444',
-            marginTop: '6px'
-          }}>
-            {formatCurrency(dreResult.indicadores.saldoLucroRetido)}
-          </div>
-          <div style={{ fontSize: '0.75rem', color: '#64748b', marginTop: '4px' }}>
-            Distribuído: {formatCurrency(dreResult.indicadores.totalDistribuicaoLucros || 0)}
-          </div>
-        </div>
+      <div className="dre-tabs" role="tablist">
+        {[['relatorios', 'Relatórios'], ['projecao_anual', 'Projeção Anual'], ['graficos', 'Gráficos'], ['planejamento', 'Metas & Planejamento']].map(([k, label]) => (
+          <button key={k} type="button" role="tab" aria-selected={activeTab === k} className={`adm-chip${activeTab === k ? ' on' : ''}`} onClick={() => setActiveTab(k)}>{label}</button>
+        ))}
       </div>
 
-      {/* NAVEGAÇÃO DE SUB-ABAS DA DRE */}
-      <div style={{ display: 'flex', gap: '10px', borderBottom: '1px solid #22222a', paddingBottom: '12px', marginBottom: '22px', flexWrap: 'wrap' }}>
-        <button
-          onClick={() => setDreTab('dre')}
-          style={{
-            background: dreTab === 'dre' ? 'rgba(220,39,67,0.15)' : 'transparent',
-            border: dreTab === 'dre' ? '1px solid #dc2743' : '1px solid #2a2a35',
-            color: dreTab === 'dre' ? '#fff' : '#888',
-            padding: '8px 16px',
-            borderRadius: '8px',
-            fontWeight: 'bold',
-            fontSize: '0.86rem',
-            cursor: 'pointer',
-            display: 'flex',
-            alignItems: 'center',
-            gap: '8px'
-          }}
-        >
-          📑 Demonstrativo DRE Analítico
-        </button>
+      <div className="dre-body">
 
-        <button
-          onClick={() => setDreTab('atividades')}
-          style={{
-            background: dreTab === 'atividades' ? 'rgba(59,130,246,0.15)' : 'transparent',
-            border: dreTab === 'atividades' ? '1px solid #3b82f6' : '1px solid #2a2a35',
-            color: dreTab === 'atividades' ? '#fff' : '#888',
-            padding: '8px 16px',
-            borderRadius: '8px',
-            fontWeight: 'bold',
-            fontSize: '0.86rem',
-            cursor: 'pointer',
-            display: 'flex',
-            alignItems: 'center',
-            gap: '8px'
-          }}
-        >
-          🛠️ Desempenho por Atividade ({dreResult.atividades?.length || 0})
-        </button>
+        {loading && (
+          <div className="adm-card" style={{ padding: '12px 18px', fontSize: '.84rem', color: 'var(--adm-muted)' }}>
+            Carregando demonstrativo e lançamentos do período...
+          </div>
+        )}
 
-        <button
-          onClick={() => setDreTab('comparativo_anual')}
-          style={{
-            background: dreTab === 'comparativo_anual' ? 'rgba(16,185,129,0.15)' : 'transparent',
-            border: dreTab === 'comparativo_anual' ? '1px solid #10b981' : '1px solid #2a2a35',
-            color: dreTab === 'comparativo_anual' ? '#fff' : '#888',
-            padding: '8px 16px',
-            borderRadius: '8px',
-            fontWeight: 'bold',
-            fontSize: '0.86rem',
-            cursor: 'pointer',
-            display: 'flex',
-            alignItems: 'center',
-            gap: '8px'
-          }}
-        >
-          📅 Evolução Anual (Jan a Dez)
-        </button>
+        {dreResult.pendencias && dreResult.pendencias.length > 0 && activeTab === 'relatorios' && (
+          <div className="adm-card dre-alert">
+            <div className="dre-alert-txt">
+              <span className="adm-dot" data-pay="pend" />
+              <div>
+                <strong>{dreResult.pendencias.length} lançamento(s) aguardando confirmação contábil</strong>
+                <span>O sistema sugeriu classificações automáticas. Você pode revisar ou aprovar tudo com um clique.</span>
+              </div>
+            </div>
+            <div className="dre-alert-acts">
+              <button type="button" className="adm-btn-ghost" onClick={() => setShowClassifyModal(true)}>Revisar</button>
+              <button type="button" className="adm-primary" onClick={handleAprovarSugestoes}>Aprovar sugestões</button>
+            </div>
+          </div>
+        )}
 
-        <button
-          onClick={() => setDreTab('planejamento')}
-          style={{
-            background: dreTab === 'planejamento' ? 'rgba(139,92,246,0.15)' : 'transparent',
-            border: dreTab === 'planejamento' ? '1px solid #8b5cf6' : '1px solid #2a2a35',
-            color: dreTab === 'planejamento' ? '#fff' : '#888',
-            padding: '8px 16px',
-            borderRadius: '8px',
-            fontWeight: 'bold',
-            fontSize: '0.86rem',
-            cursor: 'pointer',
-            display: 'flex',
-            alignItems: 'center',
-            gap: '8px'
-          }}
-        >
-          🎯 Metas & Planejamento
-        </button>
-      </div>
+        {activeTab === 'relatorios' && (
+          <div className="adm-stats dre-stats">
+            <div className="adm-stat">
+              <small>RECEITA</small>
+              <strong className="dre-num ok">{formatCurrency(recBruta)}</strong>
+              <span>Receita bruta do período</span>
+              {viewMode === 'mensal' && renderVariacaoHorizontal(analiseHorizontal?.receitaBruta)}
+            </div>
+            <div className="adm-stat">
+              <small>CUSTOS</small>
+              <strong className="dre-num bad">{formatCurrency(totCustosVariaveis + totCustosFixos)}</strong>
+              <span>Variáveis + fixos</span>
+            </div>
+            <div className="adm-stat">
+              <small>LUCRO LÍQUIDO</small>
+              <strong className={`dre-num ${lucroLiq >= 0 ? 'ok' : 'bad'}`}>{formatCurrency(lucroLiq)}</strong>
+              <span>Resultado do exercício</span>
+              {viewMode === 'mensal' && renderVariacaoHorizontal(analiseHorizontal?.lucroLiquido)}
+            </div>
+            <div className="adm-stat">
+              <small>MARGEM</small>
+              <strong className={`dre-num ${lucroLiq >= 0 ? 'ok' : 'bad'}`}>{formatPercent(percLucroLiq)}</strong>
+              <span>Lucro sobre a receita bruta</span>
+            </div>
+          </div>
+        )}
 
-      {/* 4. TABELA HIERÁRQUICA ESTRUTURADA DA DRE (VISÃO ANALÍTICA) */}
-      {dreTab === 'dre' && (
-        <>
-          <div style={{
-            background: '#111116',
-            borderRadius: '12px',
-            border: '1px solid #22222c',
-            overflow: 'hidden',
-            marginBottom: '26px'
-          }}>
-        <div style={{
-          display: 'grid',
-          gridTemplateColumns: '1fr 100px 180px',
-          padding: '14px 20px',
-          background: '#0d0d12',
-          borderBottom: '1px solid #22222c',
-          color: '#94a3b8',
-          fontSize: '0.78rem',
-          fontWeight: 'bold',
-          textTransform: 'uppercase'
-        }}>
-          <div>Estrutura de Resultados (Regime de Competência)</div>
-          <div style={{ textAlign: 'right' }}>Análise Vertical</div>
-          <div style={{ textAlign: 'right' }}>Valor (R$)</div>
-        </div>
-
-        {dreResult.linhasDRE.map((linha) => {
-          const isExpanded = !!expandedRows[linha.id];
-          const hasSublinhas = linha.sublinhas && linha.sublinhas.length > 0;
-
-          let bg = 'transparent';
-          let textColor = '#fff';
-          let fontW = 'normal';
-
-          if (linha.tipo === 'header_positivo') {
-            bg = '#14141d';
-            fontW = 'bold';
-          } else if (linha.tipo === 'header_negativo') {
-            bg = '#14141d';
-            fontW = 'bold';
-            textColor = '#fca5a5';
-          } else if (linha.tipo === 'subtotal_destaque') {
-            bg = '#1a1a24';
-            fontW = '800';
-            textColor = '#f8fafc';
-          } else if (linha.tipo === 'total_positivo') {
-            bg = 'rgba(16, 185, 129, 0.12)';
-            fontW = '900';
-            textColor = '#34d399';
-          } else if (linha.tipo === 'total_negativo') {
-            bg = 'rgba(239, 68, 68, 0.12)';
-            fontW = '900';
-            textColor = '#f87171';
-          }
-
-          return (
-            <React.Fragment key={linha.id}>
-              <div
-                onClick={() => hasSublinhas && toggleRow(linha.id)}
-                style={{
-                  display: 'grid',
-                  gridTemplateColumns: '1fr 100px 180px',
-                  padding: '12px 20px',
-                  background: bg,
-                  borderBottom: '1px solid #1c1c24',
-                  alignItems: 'center',
-                  cursor: hasSublinhas ? 'pointer' : 'default',
-                  userSelect: 'none'
-                }}
-              >
-                <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontWeight: fontW, color: textColor }}>
-                  {hasSublinhas && (
-                    <span style={{ fontSize: '0.8rem', color: '#64748b', width: '14px' }}>
-                      {isExpanded ? '▼' : '▶'}
-                    </span>
-                  )}
-                  <span>{linha.titulo}</span>
-                </div>
-
-                <div style={{ textAlign: 'right', color: '#64748b', fontSize: '0.82rem' }}>
-                  {linha.percentual != null ? `${linha.percentual.toFixed(1)}%` : '-'}
-                </div>
-
-                <div style={{ textAlign: 'right', fontWeight: fontW, color: textColor, fontSize: '0.98rem' }}>
-                  {formatCurrency(linha.valor)}
+        {/* ========================================================
+            TAB 1: RELATÓRIOS (CARDS PNBOX: 1 A 8)
+           ======================================================== */}
+        {activeTab === 'relatorios' && (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
+            
+            {/* CARD 1: 1. RECEITA TOTAL */}
+            <PNBoxCard
+              numero="1"
+              titulo="1. Receita Total"
+              valor={recBruta}
+              percentual={percRecBruta}
+              isExpanded={expandedCards['1']}
+              onToggle={() => toggleCard('1')}
+              emptySubtitle="Aguardando o preenchimento das ferramentas de Capital de Giro e de Receita para gerar o resultado"
+              hasData={recBruta > 0}
+            >
+              <div style={{ padding: '0 24px 20px' }}>
+                <div style={{ background: 'rgba(255,255,255,0.04)', borderRadius: '8px', border: '1px solid rgba(255,255,255,0.14)', overflow: 'hidden' }}>
+                  <SubLineRow
+                    nome="Receita de Mão de Obra (Serviços Mecânicos Concluídos)"
+                    valor={lRecBruta?.sublinhas?.find(s => s.nome.includes('Mão de Obra'))?.valor || 0}
+                    totalBase={recBruta}
+                    itens={lRecBruta?.sublinhas?.find(s => s.nome.includes('Mão de Obra'))?.itens}
+                    subKey="rec_mo"
+                    isExpanded={expandedSublines['rec_mo']}
+                    onToggle={() => toggleSubline('rec_mo')}
+                  />
+                  <SubLineRow
+                    nome="Receita de Venda de Peças Faturadas"
+                    valor={lRecBruta?.sublinhas?.find(s => s.nome.includes('Peças'))?.valor || 0}
+                    totalBase={recBruta}
+                    itens={lRecBruta?.sublinhas?.find(s => s.nome.includes('Peças'))?.itens}
+                    subKey="rec_pecas"
+                    isExpanded={expandedSublines['rec_pecas']}
+                    onToggle={() => toggleSubline('rec_pecas')}
+                  />
+                  <SubLineRow
+                    nome="(-) Deduções e Tributos sobre Serviços (Simples / ISS)"
+                    valor={-(lDeducoes?.valor || 0)}
+                    totalBase={recBruta}
+                    isDeducao={true}
+                    itens={lDeducoes?.sublinhas?.[0]?.itens}
+                    subKey="deducoes"
+                    isExpanded={expandedSublines['deducoes']}
+                    onToggle={() => toggleSubline('deducoes')}
+                  />
+                  <div className="dre-tot-row" style={{
+                    display: 'flex',
+                    justifyContent: 'space-between',
+                    alignItems: 'center',
+                    padding: '14px 20px',
+                    background: 'rgba(255,255,255,0.07)',
+                    borderTop: '2px solid rgba(255,255,255,0.14)',
+                    fontWeight: '700',
+                    fontSize: '0.92rem',
+                    color: '#ffffff'
+                  }}>
+                    <span>(=) Receita Operacional Líquida</span>
+                    <div className="dre-sub-vals">
+                      <span style={{ color: '#ffffff' }}>{formatCurrency(recLiquida)}</span>
+                      <span style={{ color: '#c9c9d1', fontSize: '0.85rem', minWidth: '60px', textAlign: 'right' }}>
+                        {formatPercent(recBruta > 0 ? (recLiquida / recBruta) * 100 : 0)}
+                      </span>
+                    </div>
+                  </div>
                 </div>
               </div>
+            </PNBoxCard>
 
-              {/* Sublinhas Expansíveis */}
-              {hasSublinhas && isExpanded && (
-                <div style={{ background: '#0a0a0e', borderBottom: '1px solid #1c1c24' }}>
-                  {linha.sublinhas.map((sub, sIdx) => {
-                    const subExpanded = !!expandedRows[`${linha.id}_${sIdx}`];
-                    const hasItens = sub.itens && sub.itens.length > 0;
+            {/* CARD 2: 2. CUSTOS VARIÁVEIS TOTAIS */}
+            <PNBoxCard
+              numero="2"
+              titulo="2. Custos Variáveis Totais"
+              valor={totCustosVariaveis}
+              percentual={percCustosVar}
+              isExpanded={expandedCards['2']}
+              onToggle={() => toggleCard('2')}
+              emptySubtitle="Aguardando o preenchimento das ferramentas de Custos dos Produtos, Mercadorias e Serviços Vendidos e de Outros Custos Variáveis para gerar o resultado"
+              hasData={totCustosVariaveis > 0}
+            >
+              <div style={{ padding: '0 24px 20px' }}>
+                <div style={{ background: 'rgba(255,255,255,0.04)', borderRadius: '8px', border: '1px solid rgba(255,255,255,0.14)', overflow: 'hidden' }}>
+                  {(lCustosVar?.sublinhas || []).map((sub, sIdx) => (
+                    <SubLineRow
+                      key={sIdx}
+                      nome={sub.nome}
+                      valor={sub.valor}
+                      totalBase={recBruta}
+                      itens={sub.itens}
+                      subKey={`cv_${sIdx}`}
+                      isExpanded={expandedSublines[`cv_${sIdx}`]}
+                      onToggle={() => toggleSubline(`cv_${sIdx}`)}
+                    />
+                  ))}
+                  <div className="dre-tot-row" style={{
+                    display: 'flex',
+                    justifyContent: 'space-between',
+                    alignItems: 'center',
+                    padding: '14px 20px',
+                    background: 'rgba(255,255,255,0.07)',
+                    borderTop: '2px solid rgba(255,255,255,0.14)',
+                    fontWeight: '700',
+                    fontSize: '0.92rem',
+                    color: '#ffffff'
+                  }}>
+                    <span>Subtotal de Custos Variáveis (CMV / CSP)</span>
+                    <div className="dre-sub-vals">
+                      <span style={{ color: '#ff5a4d' }}>-{formatCurrency(totCustosVariaveis)}</span>
+                      <span style={{ color: '#c9c9d1', fontSize: '0.85rem', minWidth: '60px', textAlign: 'right' }}>
+                        {formatPercent(percCustosVar)}
+                      </span>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </PNBoxCard>
+
+            {/* CARD 3: 3. MARGEM DE CONTRIBUIÇÃO (?) */}
+            <PNBoxCard
+              numero="3"
+              titulo="3. Margem de Contribuição"
+              valor={margemContrib}
+              percentual={percMargemContrib}
+              isExpanded={expandedCards['3']}
+              onToggle={() => toggleCard('3')}
+              hasTooltip={true}
+              tooltipText="A Margem de Contribuição representa quanto sobra da receita bruta/líquida após pagar os custos variáveis (peças e comissões) para cobrir os custos fixos da oficina e gerar lucro."
+              emptySubtitle="Aguardando o preenchimento da ferramenta de Custos Fixos para gerar o resultado"
+              hasData={margemContrib > 0 || recBruta > 0}
+            >
+              <div style={{ padding: '0 24px 20px' }}>
+                <div style={{ background: 'rgba(255,255,255,0.04)', padding: '16px 20px', borderRadius: '8px', border: '1px solid rgba(255,255,255,0.14)' }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '10px' }}>
+                    <div>
+                      <div style={{ fontSize: '0.85rem', color: '#c9c9d1', fontWeight: '600' }}>
+                        Fórmula Contábil:
+                      </div>
+                      <div style={{ fontSize: '0.9rem', color: '#ffffff', fontWeight: 'bold', marginTop: '4px' }}>
+                        Receita Líquida ({formatCurrency(recLiquida)}) — Custos Variáveis ({formatCurrency(totCustosVariaveis)}) = <span style={{ color: '#22e07a' }}>{formatCurrency(margemContrib)}</span>
+                      </div>
+                    </div>
+                    <div style={{ textAlign: 'right' }}>
+                      <div style={{ fontSize: '0.78rem', color: '#c9c9d1' }}>Índice de Margem de Contribuição:</div>
+                      <div style={{ fontSize: '1.2rem', fontWeight: '800', color: '#22e07a' }}>
+                        {formatPercent(ind.margemContribuicaoPercent)}
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </PNBoxCard>
+
+            {/* CARD 4: 4. CUSTOS FIXOS TOTAIS */}
+            <PNBoxCard
+              numero="4"
+              titulo="4. Custos Fixos Totais"
+              valor={totCustosFixos}
+              percentual={percCustosFixos}
+              isExpanded={expandedCards['4']}
+              onToggle={() => toggleCard('4')}
+              emptySubtitle="Aguardando o preenchimento das ferramentas listadas nos blocos acima para gerar o resultado"
+              hasData={totCustosFixos > 0}
+            >
+              <div style={{ padding: '0 24px 20px' }}>
+                <div style={{ background: 'rgba(255,255,255,0.04)', borderRadius: '8px', border: '1px solid rgba(255,255,255,0.14)', overflow: 'hidden' }}>
+                  {(lDespFixas?.sublinhas || []).map((sub, sIdx) => (
+                    <SubLineRow
+                      key={sIdx}
+                      nome={sub.nome}
+                      valor={sub.valor}
+                      totalBase={recBruta}
+                      itens={sub.itens}
+                      subKey={`cf_${sIdx}`}
+                      isExpanded={expandedSublines[`cf_${sIdx}`]}
+                      onToggle={() => toggleSubline(`cf_${sIdx}`)}
+                    />
+                  ))}
+                  <div className="dre-tot-row" style={{
+                    display: 'flex',
+                    justifyContent: 'space-between',
+                    alignItems: 'center',
+                    padding: '14px 20px',
+                    background: 'rgba(255,255,255,0.07)',
+                    borderTop: '2px solid rgba(255,255,255,0.14)',
+                    fontWeight: '700',
+                    fontSize: '0.92rem',
+                    color: '#ffffff'
+                  }}>
+                    <span>Subtotal de Custos Fixos e Operacionais</span>
+                    <div className="dre-sub-vals">
+                      <span style={{ color: '#ff5a4d' }}>-{formatCurrency(totCustosFixos)}</span>
+                      <span style={{ color: '#c9c9d1', fontSize: '0.85rem', minWidth: '60px', textAlign: 'right' }}>
+                        {formatPercent(percCustosFixos)}
+                      </span>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </PNBoxCard>
+
+            {/* CARD 5: 5. RESULTADO OPERACIONAL (?) */}
+            <PNBoxCard
+              numero="5"
+              titulo="5. Resultado Operacional"
+              valor={resOperacional}
+              percentual={percResOperacional}
+              isExpanded={expandedCards['5']}
+              onToggle={() => toggleCard('5')}
+              hasTooltip={true}
+              tooltipText="O Resultado Operacional (EBITDA / LAJIDA) mede o desempenho puro da operação da oficina antes de despesas financeiras, tarifas bancárias e retiradas dos sócios."
+              emptySubtitle="Aguardando o preenchimento das ferramentas listadas nos blocos acima para gerar o resultado"
+              hasData={resOperacional !== 0 || recBruta > 0}
+            >
+              <div style={{ padding: '0 24px 20px' }}>
+                <div style={{ background: 'rgba(255,255,255,0.04)', padding: '16px 20px', borderRadius: '8px', border: '1px solid rgba(255,255,255,0.14)' }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '10px' }}>
+                    <div>
+                      <div style={{ fontSize: '0.85rem', color: '#c9c9d1', fontWeight: '600' }}>
+                        Cálculo Operacional:
+                      </div>
+                      <div style={{ fontSize: '0.9rem', color: '#ffffff', fontWeight: 'bold', marginTop: '4px' }}>
+                        Margem de Contribuição ({formatCurrency(margemContrib)}) — Custos Fixos ({formatCurrency(totCustosFixos)}) = <span style={{ color: resOperacional >= 0 ? '#22e07a' : '#ff5a4d' }}>{formatCurrency(resOperacional)}</span>
+                      </div>
+                    </div>
+                    <div style={{ textAlign: 'right' }}>
+                      <div style={{ fontSize: '0.78rem', color: '#c9c9d1' }}>Margem Operacional:</div>
+                      <div style={{ fontSize: '1.2rem', fontWeight: '800', color: resOperacional >= 0 ? '#22e07a' : '#ff5a4d' }}>
+                        {formatPercent(ind.margemOperacionalPercent)}
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </PNBoxCard>
+
+            {/* CARD 6: 6. RESULTADO FINANCEIRO */}
+            <PNBoxCard
+              numero="6"
+              titulo="6. Resultado Financeiro"
+              valor={resFinanceiro}
+              percentual={recBruta > 0 ? (resFinanceiro / recBruta) * 100 : 0}
+              isExpanded={expandedCards['6']}
+              onToggle={() => toggleCard('6')}
+              emptySubtitle="Tarifas bancárias, taxas de cartão, juros e rendimentos auferidos"
+              hasData={resFinanceiro !== 0}
+            >
+              <div style={{ padding: '0 24px 20px' }}>
+                <div style={{ background: 'rgba(255,255,255,0.04)', borderRadius: '8px', border: '1px solid rgba(255,255,255,0.14)', overflow: 'hidden' }}>
+                  {(lResFin?.sublinhas || []).map((sub, sIdx) => (
+                    <SubLineRow
+                      key={sIdx}
+                      nome={sub.nome}
+                      valor={sub.valor}
+                      totalBase={recBruta}
+                      itens={sub.itens}
+                      subKey={`rf_${sIdx}`}
+                      isExpanded={expandedSublines[`rf_${sIdx}`]}
+                      onToggle={() => toggleSubline(`rf_${sIdx}`)}
+                    />
+                  ))}
+                  {(!lResFin?.sublinhas || lResFin.sublinhas.length === 0) && (
+                    <div style={{ padding: '16px 20px', color: '#c9c9d1', fontSize: '0.85rem' }}>
+                      Nenhuma tarifa ou receita financeira registrada no período.
+                    </div>
+                  )}
+                </div>
+              </div>
+            </PNBoxCard>
+
+            {/* CARD 7: 7. LUCRO LÍQUIDO DO EXERCÍCIO */}
+            <PNBoxCard
+              numero="7"
+              titulo="7. Lucro Líquido do Exercício"
+              valor={lucroLiq}
+              percentual={percLucroLiq}
+              isExpanded={expandedCards['7']}
+              onToggle={() => toggleCard('7')}
+              hasTooltip={true}
+              tooltipText="Lucro real definitivo gerado pela oficina após todas as receitas, deduções, custos, despesas estruturais e resultado financeiro."
+              emptySubtitle="Resultado final do período contábil"
+              hasData={lucroLiq !== 0 || recBruta > 0}
+              isDestaque={true}
+              destaqueCor={lucroLiq >= 0 ? '#22e07a' : '#ff5a4d'}
+            >
+              <div style={{ padding: '0 24px 20px' }}>
+                <div style={{ background: lucroLiq >= 0 ? 'rgba(16, 185, 129, 0.06)' : 'rgba(239, 68, 68, 0.06)', padding: '18px 20px', borderRadius: '8px', border: `1px solid ${lucroLiq >= 0 ? 'rgba(16, 185, 129, 0.25)' : 'rgba(239, 68, 68, 0.25)'}` }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '12px' }}>
+                    <div>
+                      <div style={{ fontSize: '0.85rem', color: '#c9c9d1', fontWeight: '600' }}>
+                        Resultado Final Consolidado:
+                      </div>
+                      <div style={{ fontSize: '1.4rem', fontWeight: '800', color: lucroLiq >= 0 ? '#22e07a' : '#ff5a4d', marginTop: '4px' }}>
+                        {formatCurrency(lucroLiq)} <span style={{ fontSize: '0.9rem', fontWeight: '600' }}>({formatPercent(ind.margemLiquidaPercent)} de margem líquida sobre a receita líquida)</span>
+                      </div>
+                    </div>
+                    
+                    {/* Conciliação com Caixa */}
+                    <div style={{ background: '#1d1d21', padding: '10px 14px', borderRadius: '6px', border: '1px solid rgba(255,255,255,0.14)', fontSize: '0.8rem' }}>
+                      <div style={{ color: '#c9c9d1' }}>Conciliação com o Caixa Físico:</div>
+                      <div style={{ color: '#ffffff', fontWeight: 'bold', marginTop: '2px' }}>
+                        Movimentado no Caixa: {formatCurrency(dreResult.conciliacao?.resultadoCaixa || 0)}
+                      </div>
+                      <div style={{ color: '#c9c9d1', fontSize: '0.72rem', marginTop: '2px' }}>
+                        Diferença Competência vs Caixa: {formatCurrency(dreResult.conciliacao?.diferenca || 0)}
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </PNBoxCard>
+
+            {/* CARD 8: 8. SÓCIOS & LUCRO RETIDO */}
+            <PNBoxCard
+              numero="8"
+              titulo="8. Movimentações dos Sócios & Lucro Retido"
+              valor={saldoRetido}
+              percentual={recBruta > 0 ? (saldoRetido / recBruta) * 100 : 0}
+              isExpanded={expandedCards['8']}
+              onToggle={() => toggleCard('8')}
+              emptySubtitle="Retiradas de lucros pelos sócios, pró-labore e saldo final de reserva retido na empresa"
+              hasData={true}
+            >
+              <div style={{ padding: '0 24px 20px' }}>
+                <div style={{ background: 'rgba(255,255,255,0.04)', borderRadius: '8px', border: '1px solid rgba(255,255,255,0.14)', overflow: 'hidden' }}>
+                  
+                  {/* Cabeçalho explicativo */}
+                  <div style={{ padding: '14px 20px', borderBottom: '1px solid rgba(255,255,255,0.14)', background: 'rgba(255,255,255,0.07)', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '8px' }}>
+                    <div>
+                      <div style={{ fontWeight: '700', fontSize: '0.9rem', color: '#ffffff' }}>
+                        Rastreabilidade por Sócio — De onde saiu e pra onde foi o dinheiro:
+                      </div>
+                      <div style={{ fontSize: '0.76rem', color: '#c9c9d1', marginTop: '2px' }}>
+                        Detalhamento exato de cada retirada, pró-labore e conta bancária de origem
+                      </div>
+                    </div>
+                    <span style={{ fontSize: '0.78rem', color: '#c9c9d1', fontWeight: '600', background: '#1d1d21', padding: '3px 10px', borderRadius: '4px', border: '1px solid rgba(255,255,255,0.14)' }}>
+                      Total Retirado: <strong style={{ color: '#ff5a4d' }}>-{formatCurrency(distLucros)}</strong>
+                    </span>
+                  </div>
+
+                  {/* Detalhamento por Sócio */}
+                  {Object.entries(dreResult.socios || {}).map(([socioNome, dadosSocio]) => {
+                    const totalSocioRetirado = (dadosSocio.distribuicao || 0) + (dadosSocio.proLabore || 0) - (dadosSocio.aporte || 0);
+                    const temMovimentacao = (dadosSocio.itens || []).length > 0;
+                    const isSocioExpanded = expandedSublines[`socio_${socioNome}`] !== false; // padrão aberto para máxima transparência
 
                     return (
-                      <div key={sIdx}>
-                        <div
-                          onClick={() => hasItens && toggleRow(`${linha.id}_${sIdx}`)}
-                          style={{
-                            display: 'grid',
-                            gridTemplateColumns: '1fr 100px 180px',
-                            padding: '10px 20px 10px 42px',
-                            borderBottom: '1px dashed #1a1a24',
-                            fontSize: '0.85rem',
-                            color: '#cbd5e1',
-                            cursor: hasItens ? 'pointer' : 'default'
-                          }}
-                        >
-                          <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                            {hasItens && (
-                              <span style={{ fontSize: '0.72rem', color: '#475569' }}>
-                                {subExpanded ? '▼' : '▶'}
-                              </span>
-                            )}
-                            <span>{sub.nome}</span>
-                            {hasItens && (
-                              <span style={{
-                                background: '#1e1e28',
-                                color: '#94a3b8',
-                                fontSize: '0.7rem',
-                                padding: '2px 6px',
-                                borderRadius: '4px'
-                              }}>
-                                {sub.itens.length} {sub.itens.length === 1 ? 'item' : 'itens'}
-                              </span>
-                            )}
+                      <div key={socioNome} style={{ borderBottom: '1px solid rgba(255,255,255,0.14)' }}>
+                        <div style={{
+                          display: 'flex',
+                          justifyContent: 'space-between',
+                          alignItems: 'center',
+                          padding: '12px 20px',
+                          background: temMovimentacao ? '#1d1d21' : 'rgba(255,255,255,0.04)',
+                          flexWrap: 'wrap',
+                          gap: '10px'
+                        }}>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+                            <div style={{
+                              width: '34px',
+                              height: '34px',
+                              borderRadius: '50%',
+                              background: 'rgba(255,255,255,0.07)',
+                              color: '#c9c9d1',
+                              display: 'flex',
+                              alignItems: 'center',
+                              justifyContent: 'center',
+                              fontWeight: '800',
+                              fontSize: '0.9rem',
+                              border: '1px solid #c9c9d1'
+                            }}>
+                              {socioNome.substring(0, 1)}
+                            </div>
+                            <div>
+                              <div style={{ fontWeight: '700', color: '#ffffff', fontSize: '0.92rem' }}>
+                                Sócio(a): {socioNome}
+                              </div>
+                              <div style={{ fontSize: '0.74rem', color: '#c9c9d1', display: 'flex', gap: '10px', flexWrap: 'wrap', marginTop: '2px' }}>
+                                <span>Distribuição de Lucro: <strong style={{ color: '#ff5a4d' }}>{formatCurrency(dadosSocio.distribuicao || 0)}</strong></span>
+                                {dadosSocio.proLabore > 0 && (
+                                  <span>• Pró-Labore: <strong style={{ color: '#9a9aa6' }}>{formatCurrency(dadosSocio.proLabore)}</strong></span>
+                                )}
+                                {dadosSocio.aporte > 0 && (
+                                  <span>• Aporte: <strong style={{ color: '#22e07a' }}>{formatCurrency(dadosSocio.aporte)}</strong></span>
+                                )}
+                              </div>
+                            </div>
                           </div>
 
-                          <div style={{ textAlign: 'right', color: '#475569', fontSize: '0.8rem' }}>
-                            {dreResult.indicadores.receitaLiquida > 0
-                              ? `${((sub.valor / dreResult.indicadores.receitaLiquida) * 100).toFixed(1)}%`
-                              : '-'}
-                          </div>
-
-                          <div style={{ textAlign: 'right', fontWeight: '600', color: '#e2e8f0' }}>
-                            {formatCurrency(sub.valor)}
+                          <div style={{ display: 'flex', alignItems: 'center', gap: '16px' }}>
+                            <div style={{ textAlign: 'right' }}>
+                              <div style={{ fontSize: '0.72rem', color: '#c9c9d1' }}>Total do Sócio no Mês:</div>
+                              <div style={{ fontWeight: '800', color: '#ff5a4d', fontSize: '0.98rem' }}>
+                                -{formatCurrency(totalSocioRetirado)}
+                              </div>
+                            </div>
+                            {temMovimentacao && (
+                              <button
+                                onClick={() => toggleSubline(`socio_${socioNome}`, true)}
+                                style={{
+                                  background: isSocioExpanded ? 'rgba(255,255,255,0.07)' : 'rgba(255,255,255,0.07)',
+                                  color: isSocioExpanded ? '#c9c9d1' : '#c9c9d1',
+                                  border: '1px solid',
+                                  borderColor: isSocioExpanded ? '#9a9aa6' : '#c9c9d1',
+                                  borderRadius: '6px',
+                                  padding: '4px 10px',
+                                  fontSize: '0.74rem',
+                                  fontWeight: '600',
+                                  cursor: 'pointer'
+                                }}
+                              >
+                                {isSocioExpanded ? '▲ Ocultar' : `▼ Ver ${(dadosSocio.itens || []).length} saídas`}
+                              </button>
+                            )}
                           </div>
                         </div>
 
-                        {/* Itens detalhados do lançamento */}
-                        {hasItens && subExpanded && (
-                          <div style={{ background: '#07070a', padding: '10px 20px 10px 60px' }}>
-                            <div style={{ maxHeight: '250px', overflowY: 'auto' }}>
-                              {sub.itens.map((it, itIdx) => (
+                        {/* Detalhe das retiradas do sócio */}
+                        {isSocioExpanded && temMovimentacao && (
+                          <div style={{ background: 'rgba(255,255,255,0.04)', padding: '12px 20px', borderTop: '1px dashed rgba(255,255,255,0.14)' }}>
+                            <div style={{ fontSize: '0.74rem', color: '#c9c9d1', fontWeight: '700', marginBottom: '8px', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
+                              Comprovante de saídas registradas para {socioNome}:
+                            </div>
+                            <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+                              {dadosSocio.itens.map((it, iIdx) => (
                                 <div
-                                  key={it.id || itIdx}
+                                  key={iIdx}
                                   style={{
                                     display: 'flex',
                                     justifyContent: 'space-between',
-                                    padding: '6px 0',
-                                    borderBottom: '1px solid #14141a',
-                                    fontSize: '0.78rem',
-                                    color: '#94a3b8'
+                                    alignItems: 'center',
+                                    padding: '9px 12px',
+                                    background: '#1d1d21',
+                                    borderRadius: '6px',
+                                    border: '1px solid rgba(255,255,255,0.14)',
+                                    fontSize: '0.8rem',
+                                    flexWrap: 'wrap',
+                                    gap: '8px'
                                   }}
                                 >
                                   <div>
-                                    <span style={{ color: '#fff', fontWeight: '500' }}>{it.descricao}</span>
-                                    <span style={{ color: '#555', marginLeft: '8px' }}>({it.origem})</span>
-                                    {it.data && <span style={{ color: '#444', marginLeft: '6px' }}>• {it.data}</span>}
+                                    <div style={{ fontWeight: '700', color: '#ffffff' }}>{it.descricao}</div>
+                                    <div style={{ display: 'flex', gap: '8px', fontSize: '0.73rem', color: '#c9c9d1', marginTop: '3px', alignItems: 'center', flexWrap: 'wrap' }}>
+                                      <span>{it.data ? it.data.split('-').reverse().join('/') : 'Data n/d'}</span>
+                                      <span>•</span>
+                                      <span style={{
+                                        background: it.conta?.includes('KAIRÓS') ? 'rgba(255,255,255,0.07)' : (it.conta?.includes('ROMANOS') ? 'rgba(255,255,255,0.07)' : 'rgba(255,255,255,0.07)'),
+                                        color: it.conta?.includes('KAIRÓS') ? '#c9c9d1' : (it.conta?.includes('ROMANOS') ? '#c9c9d1' : '#c9c9d1'),
+                                        padding: '1px 7px',
+                                        borderRadius: '4px',
+                                        fontWeight: '700',
+                                        border: '1px solid rgba(255,255,255,0.04)'
+                                      }}>
+                                        Saiu de: {it.conta || 'Caixa Geral'}
+                                      </span>
+                                      <span>•</span>
+                                      <span style={{ color: '#c9c9d1', fontWeight: '500' }}>
+                                        {it.subcategoria_dre || (it.categoria_dre === 'PRO_LABORE_SOCIOS' ? 'Pró-Labore' : 'Distribuição de Lucro')}
+                                      </span>
+                                    </div>
                                   </div>
-                                  <div style={{ fontWeight: 'bold', color: '#cbd5e1' }}>
-                                    {formatCurrency(it.valor)}
-                                  </div>
+                                  <strong style={{ color: '#ff5a4d', fontSize: '0.9rem' }}>
+                                    -{formatCurrency(it.valor)}
+                                  </strong>
                                 </div>
                               ))}
                             </div>
                           </div>
                         )}
+                        {!temMovimentacao && (
+                          <div style={{ padding: '8px 20px', color: '#c9c9d1', fontSize: '0.76rem', fontStyle: 'italic' }}>
+                            Nenhuma retirada ou pró-labore registrado para {socioNome} neste período.
+                          </div>
+                        )}
                       </div>
                     );
                   })}
-                </div>
-              )}
-            </React.Fragment>
-          );
-        })}
-      </div>
 
-      {/* 5. BLOCO DOS SÓCIOS & CONCILIAÇÃO CAIXA */}
-      <div style={{
-        display: 'grid',
-        gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))',
-        gap: '20px',
-        marginBottom: '26px'
-      }}>
-        {/* Painel dos Sócios */}
-        <div style={{
-          background: '#111116',
-          borderRadius: '12px',
-          border: '1px solid #22222c',
-          padding: '20px'
-        }}>
-          <h3 style={{ margin: '0 0 14px 0', fontSize: '1rem', color: '#fff', display: 'flex', alignItems: 'center', gap: '8px' }}>
-            👥 Movimentações dos Sócios
-          </h3>
-          <p style={{ color: '#888', fontSize: '0.8rem', margin: '0 0 16px 0' }}>
-            Pró-labore é despesa operacional. Distribuição de lucros fica abaixo da apuração líquida.
-          </p>
-
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
-            {LISTA_SOCIOS.map((nome) => {
-              const data = dreResult.socios[nome] || { proLabore: 0, distribuicao: 0, aporte: 0 };
-              return (
-                <div
-                  key={nome}
-                  style={{
-                    background: '#16161e',
-                    borderRadius: '8px',
-                    padding: '12px 14px',
-                    border: '1px solid #252532'
-                  }}
-                >
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
-                    <span style={{ fontWeight: 'bold', color: '#fff', fontSize: '0.9rem' }}>{nome}</span>
-                    <span style={{ fontSize: '0.75rem', color: '#64748b' }}>
-                      Total Repassado: {formatCurrency(data.proLabore + data.distribuicao)}
-                    </span>
-                  </div>
-
-                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: '8px', fontSize: '0.78rem' }}>
-                    <div>
-                      <span style={{ color: '#888', display: 'block' }}>Pró-Labore</span>
-                      <strong style={{ color: '#e2e8f0' }}>{formatCurrency(data.proLabore)}</strong>
+                  {/* Resumo Consolidado de Retenção */}
+                  <div style={{ padding: '16px 20px', background: 'rgba(255,255,255,0.07)', borderTop: '2px solid rgba(255,255,255,0.14)' }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px', fontSize: '0.88rem' }}>
+                      <span style={{ color: '#c9c9d1' }}>Total de Distribuição de Lucros Retirada:</span>
+                      <strong style={{ color: '#ff5a4d' }}>-{formatCurrency(distLucros)}</strong>
                     </div>
-                    <div>
-                      <span style={{ color: '#888', display: 'block' }}>Distrib. Lucro</span>
-                      <strong style={{ color: '#10b981' }}>{formatCurrency(data.distribuicao)}</strong>
-                    </div>
-                    <div>
-                      <span style={{ color: '#888', display: 'block' }}>Aporte/Empr.</span>
-                      <strong style={{ color: '#38bdf8' }}>{formatCurrency(data.aporte)}</strong>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontWeight: '800', fontSize: '0.96rem' }}>
+                      <span style={{ color: '#ffffff' }}>(=) Saldo de Lucro Retido / Reinvestido na Oficina:</span>
+                      <strong style={{ color: saldoRetido >= 0 ? '#22e07a' : '#ff5a4d', fontSize: '1.15rem' }}>
+                        {formatCurrency(saldoRetido)}
+                      </strong>
                     </div>
                   </div>
-                </div>
-              );
-            })}
-          </div>
-        </div>
 
-        {/* Conciliação DRE x Caixa */}
-        <div style={{
-          background: '#111116',
-          borderRadius: '12px',
-          border: '1px solid #22222c',
-          padding: '20px'
-        }}>
-          <h3 style={{ margin: '0 0 14px 0', fontSize: '1rem', color: '#fff', display: 'flex', alignItems: 'center', gap: '8px' }}>
-            🔄 Conciliação DRE (Econômico) x Fluxo de Caixa (Financeiro)
-          </h3>
-          <p style={{ color: '#888', fontSize: '0.8rem', margin: '0 0 16px 0' }}>
-            Explicação contábil da diferença entre o Lucro Apurado e a Variação do Caixa.
-          </p>
-
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '10px', fontSize: '0.86rem' }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', padding: '6px 0', borderBottom: '1px solid #1a1a24' }}>
-              <span style={{ color: '#aaa' }}>Total Entradas no Caixa:</span>
-              <strong style={{ color: '#fff' }}>{formatCurrency(dreResult.conciliacao.entradasCaixa)}</strong>
-            </div>
-
-            <div style={{ display: 'flex', justifyContent: 'space-between', padding: '6px 0', borderBottom: '1px solid #1a1a24' }}>
-              <span style={{ color: '#aaa' }}>Total Saídas no Caixa:</span>
-              <strong style={{ color: '#f87171' }}>{formatCurrency(dreResult.conciliacao.saidasCaixa)}</strong>
-            </div>
-
-            <div style={{ display: 'flex', justifyContent: 'space-between', padding: '6px 0', borderBottom: '1px solid #1a1a24' }}>
-              <span style={{ color: '#aaa' }}>Variação Financeira Líquida do Caixa:</span>
-              <strong style={{ color: dreResult.conciliacao.resultadoCaixa >= 0 ? '#10b981' : '#f87171' }}>
-                {formatCurrency(dreResult.conciliacao.resultadoCaixa)}
-              </strong>
-            </div>
-
-            <div style={{ display: 'flex', justifyContent: 'space-between', padding: '6px 0', borderBottom: '1px solid #1a1a24' }}>
-              <span style={{ color: '#aaa' }}>Lucro Líquido Contábil (DRE):</span>
-              <strong style={{ color: dreResult.indicadores.lucroLiquido >= 0 ? '#10b981' : '#f87171' }}>
-                {formatCurrency(dreResult.indicadores.lucroLiquido)}
-              </strong>
-            </div>
-
-            <div style={{
-              background: '#16161e',
-              padding: '12px',
-              borderRadius: '8px',
-              marginTop: '6px',
-              border: '1px solid #252532'
-            }}>
-              <span style={{ fontSize: '0.78rem', color: '#94a3b8', display: 'block' }}>
-                Diferença Contábil vs Financeiro:
-              </span>
-              <span style={{ fontSize: '1.1rem', fontWeight: 'bold', color: '#fff' }}>
-                {formatCurrency(dreResult.conciliacao.diferenca)}
-              </span>
-              <p style={{ margin: '6px 0 0 0', fontSize: '0.75rem', color: '#64748b' }}>
-                Originada por: adiantamentos de clientes, serviços entregues com quitação em mês posterior ou parcelamentos de gastos fixos.
-              </p>
-            </div>
-          </div>
-        </div>
-      </div>
-      </>
-    )}
-
-      {/* 5. VISÃO POR ATIVIDADE OPERACIONAL */}
-      {dreTab === 'atividades' && (
-        <div style={{ marginBottom: '26px' }}>
-          <div style={{ background: '#111116', border: '1px solid #22222c', borderRadius: '12px', padding: '20px', marginBottom: '20px' }}>
-            <h3 style={{ margin: '0 0 8px 0', color: '#fff', fontSize: '1.1rem', display: 'flex', alignItems: 'center', gap: '8px' }}>
-              🛠️ Mix de Receitas e Participação por Atividade Operacional
-            </h3>
-            <p style={{ margin: 0, color: '#888', fontSize: '0.82rem' }}>
-              Identifique quais especialidades mais contribuem para o faturamento e rentabilidade da Kairós Centro Automotivo no período selecionado.
-            </p>
-          </div>
-
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: '16px', marginBottom: '24px' }}>
-            {(dreResult.atividades || []).map((atv) => (
-              <div 
-                key={atv.id}
-                style={{
-                  background: '#111116',
-                  border: '1px solid #22222c',
-                  borderRadius: '12px',
-                  padding: '18px 20px',
-                  position: 'relative'
-                }}
-              >
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '10px' }}>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                    <span style={{ fontSize: '1.3rem' }}>{atv.icone}</span>
-                    <span style={{ fontWeight: 'bold', color: '#fff', fontSize: '0.92rem' }}>{atv.nome}</span>
-                  </div>
-                  <span style={{
-                    fontSize: '0.78rem',
-                    fontWeight: 'bold',
-                    color: '#3b82f6',
-                    background: 'rgba(59,130,246,0.12)',
-                    padding: '3px 8px',
-                    borderRadius: '6px'
-                  }}>
-                    {atv.percentual.toFixed(1)}% do faturamento
-                  </span>
-                </div>
-
-                <div style={{ fontSize: '1.35rem', fontWeight: '800', color: '#10b981', marginBottom: '10px' }}>
-                  {formatCurrency(atv.faturamento)}
-                </div>
-
-                {/* Barra de Progresso Visual */}
-                <div style={{ width: '100%', height: '8px', background: '#22222a', borderRadius: '4px', overflow: 'hidden' }}>
-                  <div 
-                    style={{ 
-                      width: `${Math.min(100, Math.max(atv.percentual > 0 ? 3 : 0, atv.percentual))}%`, 
-                      height: '100%', 
-                      background: 'linear-gradient(90deg, #3b82f6 0%, #10b981 100%)',
-                      borderRadius: '4px'
-                    }} 
-                  />
                 </div>
               </div>
-            ))}
+            </PNBoxCard>
+
           </div>
+        )}
 
-          {/* Dicas Gerenciais de Oficina Mecânica */}
-          <div style={{ background: '#111116', border: '1px solid #22222c', borderRadius: '12px', padding: '20px' }}>
-            <h4 style={{ margin: '0 0 10px 0', color: '#f59e0b', fontSize: '0.95rem', display: 'flex', alignItems: 'center', gap: '8px' }}>
-              💡 Recomendações Contábeis & Gerenciais para a Oficina
-            </h4>
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))', gap: '14px', fontSize: '0.82rem', color: '#aaa' }}>
-              <div style={{ background: '#16161e', padding: '12px', borderRadius: '8px', border: '1px solid #252532' }}>
-                <strong style={{ color: '#fff', display: 'block', marginBottom: '4px' }}>🛢️ Troca de Óleo & Revisão Rápida</strong>
-                Serviços de alto giro e retenção. Possuem excelente margem de contribuição imediata e servem de porta de entrada para diagnósticos maiores.
-              </div>
-              <div style={{ background: '#16161e', padding: '12px', borderRadius: '8px', border: '1px solid #252532' }}>
-                <strong style={{ color: '#fff', display: 'block', marginBottom: '4px' }}>🛑 Freios & Suspensão</strong>
-                Geralmente combinam peças e mão de obra de valor agregado. Monitore o CMV das peças para não comprimir a margem de contribuição.
-              </div>
-              <div style={{ background: '#16161e', padding: '12px', borderRadius: '8px', border: '1px solid #252532' }}>
-                <strong style={{ color: '#fff', display: 'block', marginBottom: '4px' }}>⚡ Diagnóstico & Injeção Eletrônica</strong>
-                Atividade de alta margem de mão de obra (baixo CMV de peças), alavancando a rentabilidade do time técnico da oficina.
-              </div>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* 6. VISÃO COMPARATIVA ANUAL (EVOLUÇÃO DOS 12 MESES) */}
-      {dreTab === 'comparativo_anual' && (
-        <div style={{ marginBottom: '26px' }}>
-          <div style={{ background: '#111116', border: '1px solid #22222c', borderRadius: '12px', padding: '20px', marginBottom: '20px' }}>
-            <h3 style={{ margin: '0 0 8px 0', color: '#fff', fontSize: '1.1rem', display: 'flex', alignItems: 'center', gap: '8px' }}>
-              📅 Evolução Anual Consolidada (Exercício {selectedMonth.substring(0, 4)})
-            </h3>
-            <p style={{ margin: 0, color: '#888', fontSize: '0.82rem' }}>
-              Acompanhe o desempenho mês a mês de Janeiro a Dezembro. Clique em qualquer mês para carregá-lo no Demonstrativo Analítico.
-            </p>
-          </div>
-
-          <div style={{
-            background: '#111116',
-            borderRadius: '12px',
-            border: '1px solid #22222c',
-            overflowX: 'auto',
-            marginBottom: '20px'
-          }}>
-            <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', fontSize: '0.82rem' }}>
-              <thead>
-                <tr style={{ background: '#0d0d12', borderBottom: '1px solid #22222c', color: '#94a3b8', textTransform: 'uppercase', fontSize: '0.72rem' }}>
-                  <th style={{ padding: '12px 16px' }}>Mês</th>
-                  <th style={{ padding: '12px 14px', textAlign: 'right' }}>Receita Líquida</th>
-                  <th style={{ padding: '12px 14px', textAlign: 'right' }}>Custos (CSP/CMV)</th>
-                  <th style={{ padding: '12px 14px', textAlign: 'right' }}>Lucro Bruto</th>
-                  <th style={{ padding: '12px 14px', textAlign: 'right' }}>Despesas Fixas</th>
-                  <th style={{ padding: '12px 14px', textAlign: 'right' }}>EBITDA</th>
-                  <th style={{ padding: '12px 14px', textAlign: 'right' }}>Lucro Líquido</th>
-                  <th style={{ padding: '12px 14px', textAlign: 'right' }}>Margem %</th>
-                  <th style={{ padding: '12px 14px', textAlign: 'right' }}>Ponto Equilíbrio</th>
-                  <th style={{ padding: '12px 16px', textAlign: 'center' }}>Ação</th>
-                </tr>
-              </thead>
-              <tbody>
-                {comparativoAnual.map((m) => {
-                  const isCurrent = m.mes === selectedMonth;
-                  const isLucro = m.lucroLiquido >= 0;
-
-                  return (
-                    <tr
-                      key={m.mes}
-                      style={{
-                        borderBottom: '1px solid #1c1c24',
-                        background: isCurrent ? 'rgba(220,39,67,0.08)' : (m.temMovimentacao ? 'transparent' : 'rgba(255,255,255,0.01)'),
-                        color: m.temMovimentacao ? '#fff' : '#666'
-                      }}
-                    >
-                      <td style={{ padding: '12px 16px', fontWeight: 'bold', display: 'flex', alignItems: 'center', gap: '8px' }}>
-                        <span>{m.mesNome}</span>
-                        {isCurrent && (
-                          <span style={{ fontSize: '0.68rem', background: '#dc2743', color: '#fff', padding: '1px 5px', borderRadius: '4px' }}>
-                            Ativo
-                          </span>
-                        )}
-                      </td>
-                      <td style={{ padding: '12px 14px', textAlign: 'right', fontWeight: '600' }}>
-                        {formatCurrency(m.receitaLiquida)}
-                      </td>
-                      <td style={{ padding: '12px 14px', textAlign: 'right', color: '#f87171' }}>
-                        {formatCurrency(m.custosDiretos)}
-                      </td>
-                      <td style={{ padding: '12px 14px', textAlign: 'right', color: '#f59e0b', fontWeight: '600' }}>
-                        {formatCurrency(m.lucroBruto)}
-                      </td>
-                      <td style={{ padding: '12px 14px', textAlign: 'right', color: '#cbd5e1' }}>
-                        {formatCurrency(m.despesasOperacionais)}
-                      </td>
-                      <td style={{ padding: '12px 14px', textAlign: 'right', color: m.resultadoOperacional >= 0 ? '#8b5cf6' : '#ef4444', fontWeight: '600' }}>
-                        {formatCurrency(m.resultadoOperacional)}
-                      </td>
-                      <td style={{ padding: '12px 14px', textAlign: 'right', fontWeight: 'bold', color: isLucro ? '#10b981' : '#ef4444' }}>
-                        {formatCurrency(m.lucroLiquido)}
-                      </td>
-                      <td style={{ padding: '12px 14px', textAlign: 'right', color: isLucro ? '#34d399' : '#f87171' }}>
-                        {m.margemLiquidaPercent.toFixed(1)}%
-                      </td>
-                      <td style={{ padding: '12px 14px', textAlign: 'right', color: '#06b6d4' }}>
-                        {formatCurrency(m.pontoEquilibrio)}
-                      </td>
-                      <td style={{ padding: '12px 16px', textAlign: 'center' }}>
-                        <button
-                          onClick={() => {
-                            setSelectedMonth(m.mes);
-                            setDreTab('dre');
-                          }}
-                          style={{
-                            background: isCurrent ? '#dc2743' : 'rgba(255,255,255,0.06)',
-                            color: '#fff',
-                            border: '1px solid #333',
-                            borderRadius: '6px',
-                            padding: '4px 10px',
-                            fontSize: '0.74rem',
-                            cursor: 'pointer'
-                          }}
-                        >
-                          Ver Detalhes
-                        </button>
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-              <tfoot>
-                {(() => {
-                  const totReceita = comparativoAnual.reduce((acc, m) => acc + m.receitaLiquida, 0);
-                  const totCustos = comparativoAnual.reduce((acc, m) => acc + m.custosDiretos, 0);
-                  const totBruto = comparativoAnual.reduce((acc, m) => acc + m.lucroBruto, 0);
-                  const totDesp = comparativoAnual.reduce((acc, m) => acc + m.despesasOperacionais, 0);
-                  const totEbitda = comparativoAnual.reduce((acc, m) => acc + m.resultadoOperacional, 0);
-                  const totLucro = comparativoAnual.reduce((acc, m) => acc + m.lucroLiquido, 0);
-                  const margemTotal = totReceita > 0 ? (totLucro / totReceita) * 100 : 0;
-
-                  return (
-                    <tr style={{ background: '#0a0a0e', borderTop: '2px solid #333', fontWeight: 'bold' }}>
-                      <td style={{ padding: '14px 16px', color: '#fff' }}>TOTAL ACUMULADO ({selectedMonth.substring(0, 4)})</td>
-                      <td style={{ padding: '14px 14px', textAlign: 'right', color: '#10b981' }}>{formatCurrency(totReceita)}</td>
-                      <td style={{ padding: '14px 14px', textAlign: 'right', color: '#f87171' }}>{formatCurrency(totCustos)}</td>
-                      <td style={{ padding: '14px 14px', textAlign: 'right', color: '#f59e0b' }}>{formatCurrency(totBruto)}</td>
-                      <td style={{ padding: '14px 14px', textAlign: 'right', color: '#cbd5e1' }}>{formatCurrency(totDesp)}</td>
-                      <td style={{ padding: '14px 14px', textAlign: 'right', color: totEbitda >= 0 ? '#8b5cf6' : '#ef4444' }}>{formatCurrency(totEbitda)}</td>
-                      <td style={{ padding: '14px 14px', textAlign: 'right', color: totLucro >= 0 ? '#10b981' : '#ef4444' }}>{formatCurrency(totLucro)}</td>
-                      <td style={{ padding: '14px 14px', textAlign: 'right', color: totLucro >= 0 ? '#34d399' : '#f87171' }}>{margemTotal.toFixed(1)}%</td>
-                      <td style={{ padding: '14px 14px', textAlign: 'right', color: '#06b6d4' }}>-</td>
-                      <td style={{ padding: '14px 16px', textAlign: 'center' }}>-</td>
-                    </tr>
-                  );
-                })()}
-              </tfoot>
-            </table>
-          </div>
-        </div>
-      )}
-
-      {dreTab === 'planejamento' && (
-        <div style={{ marginTop: '10px' }}>
-          <PlanejamentoManager />
-        </div>
-      )}
-
-      {/* 7. MODAL DE REVISÃO E CLASSIFICAÇÃO DE LANÇAMENTOS */}
-      {showClassifyModal && (
-        <div style={{
-          position: 'fixed',
-          inset: 0,
-          background: 'rgba(0,0,0,0.85)',
-          backdropFilter: 'blur(6px)',
-          zIndex: 9999,
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'center',
-          padding: '20px'
-        }}>
-          <div style={{
-            background: '#111116',
-            border: '1px solid #2a2a38',
-            borderRadius: '14px',
-            width: '100%',
-            maxWidth: '900px',
-            maxHeight: '85vh',
-            display: 'flex',
-            flexDirection: 'column',
-            boxShadow: '0 20px 60px rgba(0,0,0,0.9)'
-          }}>
-            {/* Header Modal */}
-            <div style={{
-              padding: '18px 24px',
-              borderBottom: '1px solid #22222e',
-              display: 'flex',
-              justifyContent: 'space-between',
-              alignItems: 'center'
-            }}>
+        {/* ========================================================
+            TAB 2: PROJEÇÃO ANUAL (ESTILO PNBOX TABELA 12 MESES)
+           ======================================================== */}
+        {activeTab === 'projecao_anual' && (
+          <div style={{ background: '#1d1d21', borderRadius: '10px', border: '1px solid rgba(255,255,255,0.14)', overflow: 'hidden', boxShadow: '0 1px 3px rgba(255,255,255,0.04)' }}>
+            <div style={{ padding: '20px 24px', borderBottom: '1px solid rgba(255,255,255,0.14)', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '10px' }}>
               <div>
-                <h3 style={{ margin: 0, color: '#fff', fontSize: '1.15rem' }}>
-                  Classificação Contábil dos Lançamentos
+                <h3 style={{ margin: 0, color: '#ffffff', fontSize: '1.15rem', fontWeight: '700' }}>
+                  Projeção Anual — Demonstração de Resultados ({selectedMonth.substring(0, 4)})
                 </h3>
-                <span style={{ color: '#888', fontSize: '0.8rem' }}>
-                  {selectedMonth} • Vincule despesas e saídas às categorias corretas da DRE
+                <span style={{ fontSize: '0.82rem', color: '#c9c9d1' }}>
+                  Visão consolidada mês a mês de Janeiro a Dezembro pelo regime de competência
                 </span>
               </div>
-              <button
-                onClick={() => setShowClassifyModal(false)}
-                style={{ background: 'none', border: 'none', color: '#888', fontSize: '1.4rem', cursor: 'pointer' }}
-              >
-                ✕
-              </button>
             </div>
 
-            {/* Lista com scroll */}
-            <div style={{ padding: '20px 24px', overflowY: 'auto', flex: 1 }}>
-              {dreResult.pendencias.length === 0 ? (
-                <div style={{ textAlign: 'center', padding: '30px 0', color: '#4ade80' }}>
-                  ✓ Todos os lançamentos deste mês já estão categorizados!
-                </div>
-              ) : (
-                <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
-                  {dreResult.pendencias.map((item) => (
-                    <div
-                      key={item.id}
-                      style={{
-                        background: '#16161e',
-                        border: '1px solid #252532',
-                        borderRadius: '8px',
-                        padding: '12px 16px',
-                        display: 'grid',
-                        gridTemplateColumns: '1.5fr 1fr 1fr 90px',
-                        alignItems: 'center',
-                        gap: '12px'
-                      }}
-                    >
-                      <div>
-                        <strong style={{ color: '#fff', fontSize: '0.88rem', display: 'block' }}>{item.descricao}</strong>
-                        <span style={{ color: '#64748b', fontSize: '0.75rem' }}>
-                          {item.origem} • {item.data}
-                        </span>
-                      </div>
+            <div style={{ overflowX: 'auto' }}>
+              <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.85rem', textAlign: 'right' }}>
+                <thead>
+                  <tr style={{ background: 'rgba(255,255,255,0.04)', borderBottom: '2px solid rgba(255,255,255,0.14)', color: '#c9c9d1' }}>
+                    <th className="dre-proj-sticky" style={{ textAlign: 'left', padding: '12px 18px', fontWeight: '700', position: 'sticky', left: 0, background: '#202024', zIndex: 1 }}>
+                      Estrutura de Resultados
+                    </th>
+                    {['Jan', 'Fev', 'Mar', 'Abr', 'Mai', 'Jun', 'Jul', 'Ago', 'Set', 'Out', 'Nov', 'Dez'].map((mNome, idx) => (
+                      <th key={idx} style={{ padding: '12px 14px', fontWeight: '700', minWidth: '105px' }}>
+                        {mNome}
+                      </th>
+                    ))}
+                    <th style={{ padding: '12px 18px', fontWeight: '800', minWidth: '130px', background: 'rgba(255,255,255,0.07)', color: '#ffffff' }}>
+                      Total Anual
+                    </th>
+                  </tr>
+                </thead>
+                <tbody>
+                  
+                  {/* Linha 1: Receita Total */}
+                  <tr style={{ borderBottom: '1px solid rgba(255,255,255,0.07)' }}>
+                    <td style={{ textAlign: 'left', padding: '12px 18px', fontWeight: '700', color: '#ffffff', position: 'sticky', left: 0, background: '#1d1d21' }}>
+                      1. Receita Total
+                    </td>
+                    {mesesAnuais.map((m, idx) => (
+                      <td key={idx} style={{ padding: '12px 14px', color: '#ffffff', fontWeight: '600' }}>
+                        {formatCurrency(m.receitaBruta || 0)}
+                      </td>
+                    ))}
+                    <td style={{ padding: '12px 18px', fontWeight: '800', background: 'rgba(255,255,255,0.04)', color: '#ffffff' }}>
+                      {formatCurrency(totaisAnuais.receitaBruta || 0)}
+                    </td>
+                  </tr>
 
-                      <div style={{ fontWeight: 'bold', color: '#f59e0b', fontSize: '0.95rem' }}>
-                        {formatCurrency(item.valor)}
-                      </div>
+                  {/* Linha 2: Custos Variáveis */}
+                  <tr style={{ borderBottom: '1px solid rgba(255,255,255,0.07)' }}>
+                    <td style={{ textAlign: 'left', padding: '12px 18px', color: '#c9c9d1', position: 'sticky', left: 0, background: '#1d1d21' }}>
+                      2. (-) Custos Variáveis
+                    </td>
+                    {mesesAnuais.map((m, idx) => (
+                      <td key={idx} style={{ padding: '12px 14px', color: '#ff5a4d' }}>
+                        -{formatCurrency(m.custosVariaveis ?? m.custosDiretos ?? 0)}
+                      </td>
+                    ))}
+                    <td style={{ padding: '12px 18px', fontWeight: '700', background: 'rgba(255,255,255,0.04)', color: '#ff5a4d' }}>
+                      -{formatCurrency(totaisAnuais.custosVariaveis || 0)}
+                    </td>
+                  </tr>
 
-                      {/* Dropdown de Categoria */}
-                      <div>
-                        <select
-                          defaultValue={item.categoria_dre !== 'PENDENTE' ? item.categoria_dre : 'DESPESA_ADMINISTRATIVA'}
-                          id={`cat_select_${item.id}`}
-                          style={{
-                            background: '#0a0a0c',
-                            color: '#fff',
-                            border: '1px solid #3b3b4f',
-                            borderRadius: '6px',
-                            padding: '6px 10px',
-                            fontSize: '0.78rem',
-                            width: '100%'
-                          }}
-                        >
-                          {Object.values(CATEGORIAS_DRE).map((cat) => (
-                            <option key={cat.id} value={cat.id}>
-                              {cat.nome}
-                            </option>
-                          ))}
-                        </select>
-                      </div>
+                  {/* Linha 3: Margem de Contribuição */}
+                  <tr style={{ borderBottom: '1px solid rgba(255,255,255,0.14)', background: 'rgba(59, 130, 246, 0.03)' }}>
+                    <td style={{ textAlign: 'left', padding: '12px 18px', fontWeight: '700', color: '#e3e3e8', position: 'sticky', left: 0, background: '#202024' }}>
+                      3. (=) Margem de Contribuição
+                    </td>
+                    {mesesAnuais.map((m, idx) => (
+                      <td key={idx} style={{ padding: '12px 14px', color: '#e3e3e8', fontWeight: '700' }}>
+                        {formatCurrency(m.margemContribuicao || 0)}
+                      </td>
+                    ))}
+                    <td style={{ padding: '12px 18px', fontWeight: '800', background: 'rgba(255,255,255,0.14)', color: '#e3e3e8' }}>
+                      {formatCurrency(totaisAnuais.margemContribuicao || 0)}
+                    </td>
+                  </tr>
 
-                      {/* Botão de Salvar */}
-                      <button
-                        onClick={() => {
-                          const sel = document.getElementById(`cat_select_${item.id}`);
-                          if (sel) handleClassificarItem(item, sel.value, item.socio_nome);
-                        }}
-                        style={{
-                          background: '#dc2743',
-                          color: '#fff',
-                          border: 'none',
-                          padding: '7px 10px',
-                          borderRadius: '6px',
-                          fontSize: '0.75rem',
-                          fontWeight: 'bold',
-                          cursor: 'pointer'
-                        }}
-                      >
-                        Salvar
-                      </button>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
+                  {/* Linha 4: Custos Fixos */}
+                  <tr style={{ borderBottom: '1px solid rgba(255,255,255,0.07)' }}>
+                    <td style={{ textAlign: 'left', padding: '12px 18px', color: '#c9c9d1', position: 'sticky', left: 0, background: '#1d1d21' }}>
+                      4. (-) Custos Fixos Totais
+                    </td>
+                    {mesesAnuais.map((m, idx) => (
+                      <td key={idx} style={{ padding: '12px 14px', color: '#ff5a4d' }}>
+                        -{formatCurrency(m.despesasFixasEstruturais ?? m.despesasOperacionais ?? 0)}
+                      </td>
+                    ))}
+                    <td style={{ padding: '12px 18px', fontWeight: '700', background: 'rgba(255,255,255,0.04)', color: '#ff5a4d' }}>
+                      -{formatCurrency(totaisAnuais.despesasFixas || 0)}
+                    </td>
+                  </tr>
 
-            {/* Footer Modal */}
-            <div style={{
-              padding: '14px 24px',
-              borderTop: '1px solid #22222e',
-              display: 'flex',
-              justifyContent: 'flex-end',
-              background: '#0d0d12',
-              borderRadius: '0 0 14px 14px'
-            }}>
-              <button
-                onClick={() => setShowClassifyModal(false)}
-                style={{
-                  background: '#22222e',
-                  color: '#fff',
-                  border: 'none',
-                  padding: '8px 18px',
-                  borderRadius: '6px',
-                  cursor: 'pointer',
-                  fontWeight: '600'
-                }}
-              >
-                Concluir
-              </button>
+                  {/* Linha 5: Resultado Operacional */}
+                  <tr style={{ borderBottom: '1px solid rgba(255,255,255,0.07)' }}>
+                    <td style={{ textAlign: 'left', padding: '12px 18px', fontWeight: '600', color: '#ffffff', position: 'sticky', left: 0, background: '#1d1d21' }}>
+                      5. (=) Resultado Operacional (EBITDA)
+                    </td>
+                    {mesesAnuais.map((m, idx) => {
+                      const ro = m.resultadoOperacional || 0;
+                      return (
+                        <td key={idx} style={{ padding: '12px 14px', fontWeight: '600', color: ro >= 0 ? '#ffffff' : '#ff5a4d' }}>
+                          {formatCurrency(ro)}
+                        </td>
+                      );
+                    })}
+                    <td style={{ padding: '12px 18px', fontWeight: '800', background: 'rgba(255,255,255,0.04)', color: '#ffffff' }}>
+                      {formatCurrency(totaisAnuais.resultadoOperacional || 0)}
+                    </td>
+                  </tr>
+
+                  {/* Linha 6: Resultado Financeiro */}
+                  <tr style={{ borderBottom: '1px solid rgba(255,255,255,0.07)' }}>
+                    <td style={{ textAlign: 'left', padding: '12px 18px', color: '#c9c9d1', position: 'sticky', left: 0, background: '#1d1d21' }}>
+                      6. (+/-) Resultado Financeiro
+                    </td>
+                    {mesesAnuais.map((m, idx) => (
+                      <td key={idx} style={{ padding: '12px 14px', color: '#c9c9d1' }}>
+                        {formatCurrency(m.resultadoFinanceiro || 0)}
+                      </td>
+                    ))}
+                    <td style={{ padding: '12px 18px', background: 'rgba(255,255,255,0.04)', color: '#c9c9d1' }}>
+                      {formatCurrency(totaisAnuais.resultadoFinanceiro || 0)}
+                    </td>
+                  </tr>
+
+                  {/* Linha 7: Lucro Líquido */}
+                  <tr style={{ borderBottom: '2px solid rgba(255,255,255,0.14)', background: 'rgba(255,255,255,0.04)' }}>
+                    <td style={{ textAlign: 'left', padding: '14px 18px', fontWeight: '800', fontSize: '0.92rem', color: '#ffffff', position: 'sticky', left: 0, background: '#202024' }}>
+                      7. (=) Lucro Líquido do Exercício
+                    </td>
+                    {mesesAnuais.map((m, idx) => {
+                      const ll = m.lucroLiquido || 0;
+                      return (
+                        <td key={idx} style={{ padding: '14px 14px', fontWeight: '800', color: ll >= 0 ? '#22e07a' : '#ff5a4d' }}>
+                          {formatCurrency(ll)}
+                        </td>
+                      );
+                    })}
+                    <td style={{ padding: '14px 18px', fontWeight: '900', background: 'rgba(255,255,255,0.14)', color: (totaisAnuais.lucroLiquido || 0) >= 0 ? '#22e07a' : '#ff5a4d' }}>
+                      {formatCurrency(totaisAnuais.lucroLiquido || 0)}
+                    </td>
+                  </tr>
+
+                </tbody>
+              </table>
             </div>
           </div>
-        </div>
-      )}
+        )}
 
-      {/* 7. MODAL DE AJUSTES CONTÁBEIS AUDITÁVEIS */}
-      {showAdjustModal && (
-        <div style={{
-          position: 'fixed',
-          inset: 0,
-          background: 'rgba(0,0,0,0.85)',
-          backdropFilter: 'blur(6px)',
-          zIndex: 9999,
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'center',
-          padding: '20px'
-        }}>
-          <div style={{
-            background: '#111116',
-            border: '1px solid #2a2a38',
-            borderRadius: '14px',
-            width: '100%',
-            maxWidth: '650px',
-            boxShadow: '0 20px 60px rgba(0,0,0,0.9)',
-            padding: '24px'
-          }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '18px' }}>
-              <h3 style={{ margin: 0, color: '#fff', fontSize: '1.15rem' }}>
-                Ajustes Contábeis e Rastreabilidade ({selectedMonth})
-              </h3>
-              <button
-                onClick={() => setShowAdjustModal(false)}
-                style={{ background: 'none', border: 'none', color: '#888', fontSize: '1.4rem', cursor: 'pointer' }}
-              >
-                ✕
-              </button>
+        {/* ========================================================
+            TAB 3: GRÁFICOS (VISÃO EXECUTIVA PNBOX)
+           ======================================================== */}
+        {activeTab === 'graficos' && (
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(360px, 1fr))', gap: '20px' }}>
+            
+            {/* Gráfico 1: Ponto de Equilíbrio Operacional */}
+            <div style={{ background: '#1d1d21', borderRadius: '10px', padding: '24px', border: '1px solid rgba(255,255,255,0.14)', boxShadow: '0 1px 3px rgba(255,255,255,0.04)' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px' }}>
+                <h4 style={{ margin: 0, color: '#ffffff', fontSize: '1rem', fontWeight: '700' }}>
+                  Ponto de Equilíbrio Operacional
+                </h4>
+                <span style={{ fontSize: '0.75rem', background: 'rgba(255,255,255,0.07)', color: '#e3e3e8', padding: '3px 8px', borderRadius: '4px', fontWeight: 'bold' }}>
+                  Meta de Sobrevivência
+                </span>
+              </div>
+              <p style={{ margin: '0 0 16px 0', fontSize: '0.82rem', color: '#c9c9d1' }}>
+                Faturamento mínimo necessário no mês para cobrir 100% dos custos fixos e variáveis sem prejuízo.
+              </p>
+              
+              <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '8px', fontSize: '0.85rem' }}>
+                <span>Faturamento Realizado: <strong>{formatCurrency(recLiquida)}</strong></span>
+                <span>Meta Equilíbrio: <strong>{formatCurrency(ind.pontoEquilibrio || 0)}</strong></span>
+              </div>
+
+              {/* Barra de Progresso do Ponto de Equilíbrio */}
+              {(() => {
+                const pe = ind.pontoEquilibrio || 0;
+                const percAtingido = pe > 0 ? Math.min(200, (recLiquida / pe) * 100) : 0;
+                const superou = recLiquida >= pe && pe > 0;
+                return (
+                  <div>
+                    <div style={{ width: '100%', height: '14px', background: 'rgba(255,255,255,0.14)', borderRadius: '7px', overflow: 'hidden', position: 'relative' }}>
+                      <div style={{
+                        width: `${Math.min(100, percAtingido)}%`,
+                        height: '100%',
+                        background: superou ? '#22e07a' : '#f5a524',
+                        transition: 'width 0.4s ease'
+                      }} />
+                    </div>
+                    <div style={{ marginTop: '8px', display: 'flex', justifyContent: 'space-between', fontSize: '0.78rem', fontWeight: 'bold' }}>
+                      <span style={{ color: superou ? '#22e07a' : '#c9c9d1' }}>
+                        {superou ? '✓ Ponto de Equilíbrio Atingido! (Operação no Lucro)' : `Falta ${formatCurrency(Math.max(0, pe - recLiquida))} para o equilíbrio`}
+                      </span>
+                      <span style={{ color: '#c9c9d1' }}>{percAtingido.toFixed(1)}%</span>
+                    </div>
+                  </div>
+                );
+              })()}
             </div>
 
-            {/* Formulário de Novo Ajuste */}
-            <form onSubmit={handleCriarAjuste} style={{ display: 'flex', flexDirection: 'column', gap: '12px', marginBottom: '22px' }}>
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
+            {/* Gráfico 2: Composição das Margens */}
+            <div style={{ background: '#1d1d21', borderRadius: '10px', padding: '24px', border: '1px solid rgba(255,255,255,0.14)', boxShadow: '0 1px 3px rgba(255,255,255,0.04)' }}>
+              <h4 style={{ margin: '0 0 16px 0', color: '#ffffff', fontSize: '1rem', fontWeight: '700' }}>
+                Composição das Margens Estratégicas
+              </h4>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
                 <div>
-                  <label style={{ fontSize: '0.78rem', color: '#aaa', display: 'block', marginBottom: '4px' }}>Tipo de Ajuste</label>
-                  <select
-                    value={novoAjuste.tipo}
-                    onChange={(e) => setNovoAjuste({ ...novoAjuste, tipo: e.target.value })}
-                    style={{ width: '100%', padding: '8px', background: '#0a0a0c', border: '1px solid #333', color: '#fff', borderRadius: '6px' }}
-                  >
-                    <option value="depreciacao">Depreciação de Equipamentos</option>
-                    <option value="variacao_estoque">Variação de Estoque / CMV</option>
-                    <option value="ajuste_tributario">Ajuste Tributário (Simples/ISS)</option>
-                    <option value="correcao">Correção Contábil</option>
-                  </select>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.82rem', marginBottom: '4px' }}>
+                    <span style={{ color: '#c9c9d1', fontWeight: '600' }}>Margem Bruta</span>
+                    <strong style={{ color: '#ffffff' }}>{formatPercent(ind.margemBrutaPercent)}</strong>
+                  </div>
+                  <div style={{ width: '100%', height: '8px', background: 'rgba(255,255,255,0.14)', borderRadius: '4px', overflow: 'hidden' }}>
+                    <div style={{ width: `${Math.min(100, Math.max(0, ind.margemBrutaPercent || 0))}%`, height: '100%', background: '#9a9aa6' }} />
+                  </div>
                 </div>
 
                 <div>
-                  <label style={{ fontSize: '0.78rem', color: '#aaa', display: 'block', marginBottom: '4px' }}>Categoria DRE</label>
-                  <select
-                    value={novoAjuste.categoria_dre}
-                    onChange={(e) => setNovoAjuste({ ...novoAjuste, categoria_dre: e.target.value })}
-                    style={{ width: '100%', padding: '8px', background: '#0a0a0c', border: '1px solid #333', color: '#fff', borderRadius: '6px' }}
-                  >
-                    {Object.values(CATEGORIAS_DRE).map((cat) => (
-                      <option key={cat.id} value={cat.id}>{cat.nome}</option>
-                    ))}
-                  </select>
-                </div>
-              </div>
-
-              <div style={{ display: 'grid', gridTemplateColumns: '2fr 1fr', gap: '12px' }}>
-                <div>
-                  <label style={{ fontSize: '0.78rem', color: '#aaa', display: 'block', marginBottom: '4px' }}>Descrição do Motivo</label>
-                  <input
-                    type="text"
-                    placeholder="Ex: Depreciação mensal do elevador automotivo"
-                    value={novoAjuste.descricao}
-                    onChange={(e) => setNovoAjuste({ ...novoAjuste, descricao: e.target.value })}
-                    style={{ width: '100%', padding: '8px', background: '#0a0a0c', border: '1px solid #333', color: '#fff', borderRadius: '6px' }}
-                  />
+                  <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.82rem', marginBottom: '4px' }}>
+                    <span style={{ color: '#c9c9d1', fontWeight: '600' }}>Margem de Contribuição</span>
+                    <strong style={{ color: '#ffffff' }}>{formatPercent(ind.margemContribuicaoPercent)}</strong>
+                  </div>
+                  <div style={{ width: '100%', height: '8px', background: 'rgba(255,255,255,0.14)', borderRadius: '4px', overflow: 'hidden' }}>
+                    <div style={{ width: `${Math.min(100, Math.max(0, ind.margemContribuicaoPercent || 0))}%`, height: '100%', background: '#6e6e78' }} />
+                  </div>
                 </div>
 
                 <div>
-                  <label style={{ fontSize: '0.78rem', color: '#aaa', display: 'block', marginBottom: '4px' }}>Valor (R$)</label>
-                  <input
-                    type="number"
-                    step="0.01"
-                    placeholder="0.00"
-                    value={novoAjuste.valor}
-                    onChange={(e) => setNovoAjuste({ ...novoAjuste, valor: e.target.value })}
-                    style={{ width: '100%', padding: '8px', background: '#0a0a0c', border: '1px solid #333', color: '#fff', borderRadius: '6px' }}
-                  />
+                  <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.82rem', marginBottom: '4px' }}>
+                    <span style={{ color: '#c9c9d1', fontWeight: '600' }}>Margem Líquida</span>
+                    <strong style={{ color: lucroLiq >= 0 ? '#22e07a' : '#ff5a4d' }}>{formatPercent(ind.margemLiquidaPercent)}</strong>
+                  </div>
+                  <div style={{ width: '100%', height: '8px', background: 'rgba(255,255,255,0.14)', borderRadius: '4px', overflow: 'hidden' }}>
+                    <div style={{ width: `${Math.min(100, Math.max(0, ind.margemLiquidaPercent || 0))}%`, height: '100%', background: lucroLiq >= 0 ? '#22e07a' : '#ff5a4d' }} />
+                  </div>
                 </div>
               </div>
+            </div>
 
-              <button
-                type="submit"
-                style={{
-                  background: '#dc2743',
-                  color: '#fff',
-                  border: 'none',
-                  padding: '9px 14px',
-                  borderRadius: '6px',
-                  fontWeight: 'bold',
-                  cursor: 'pointer',
-                  marginTop: '4px'
-                }}
-              >
-                + Registrar Ajuste Contábil
-              </button>
-            </form>
-
-            {/* Lista de Ajustes Já Cadastrados */}
-            <h4 style={{ margin: '0 0 10px 0', fontSize: '0.88rem', color: '#cbd5e1' }}>
-              Ajustes do Período ({ajustes.length})
-            </h4>
-
-            {ajustes.length === 0 ? (
-              <p style={{ color: '#666', fontSize: '0.8rem', fontStyle: 'italic' }}>
-                Nenhum ajuste registrado para este mês.
-              </p>
-            ) : (
-              <div style={{ maxHeight: '180px', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '8px' }}>
-                {ajustes.map((a) => (
-                  <div
-                    key={a.id}
-                    style={{
-                      background: '#16161e',
-                      padding: '8px 12px',
-                      borderRadius: '6px',
-                      display: 'flex',
-                      justifyContent: 'space-between',
-                      alignItems: 'center',
-                      fontSize: '0.82rem'
-                    }}
-                  >
-                    <div>
-                      <strong style={{ color: '#fff' }}>{a.descricao}</strong>
-                      <span style={{ color: '#64748b', marginLeft: '6px' }}>({a.tipo})</span>
+            {/* Gráfico 3: Mix por Especialidade / Atividade */}
+            <div style={{ background: '#1d1d21', borderRadius: '10px', padding: '24px', border: '1px solid rgba(255,255,255,0.14)', boxShadow: '0 1px 3px rgba(255,255,255,0.04)', gridColumn: '1 / -1' }}>
+              <h4 style={{ margin: '0 0 16px 0', color: '#ffffff', fontSize: '1rem', fontWeight: '700' }}>
+                Faturamento por Atividade Operacional da Oficina
+              </h4>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '12px' }}>
+                {(dreResult.atividades || []).map((atv, aIdx) => (
+                  <div key={aIdx} style={{ background: 'rgba(255,255,255,0.04)', padding: '14px', borderRadius: '8px', border: '1px solid rgba(255,255,255,0.14)' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '6px' }}>
+                      <strong style={{ color: '#ffffff', fontSize: '0.85rem' }}>{atv.nome}</strong>
                     </div>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-                      <span style={{ fontWeight: 'bold', color: '#f87171' }}>{formatCurrency(a.valor)}</span>
-                      <button
-                        onClick={() => handleRemoverAjuste(a.id)}
-                        style={{ background: 'none', border: 'none', color: '#ef4444', cursor: 'pointer', fontSize: '1rem' }}
-                      >
-                        🗑️
-                      </button>
+                    <div style={{ fontSize: '1.1rem', fontWeight: '800', color: '#e3e3e8' }}>
+                      {formatCurrency(atv.faturamento)}
+                    </div>
+                    <div style={{ fontSize: '0.75rem', color: '#c9c9d1', marginTop: '2px' }}>
+                      {formatPercent(atv.percentual)} do faturamento total
                     </div>
                   </div>
                 ))}
               </div>
-            )}
+            </div>
+
+          </div>
+        )}
+
+        {/* ========================================================
+            TAB 4: METAS & PLANEJAMENTO
+           ======================================================== */}
+        {activeTab === 'planejamento' && (
+          <PlanejamentoManager />
+        )}
+
+      </div>
+
+      {/* ========================================================
+          MODAIS: AJUSTES, ESCOLA PNBOX, CLASSIFICAÇÃO
+         ======================================================== */}
+
+      {(showEscolaModal || showAdjustModal || showClassifyModal) && createPortal(<div className="adm dre">
+      {/* MODAL: ESCOLA PNBOX (GUIA DE INTERPRETAÇÃO DA DRE) */}
+      {showEscolaModal && (
+        <div 
+          role="dialog"
+          aria-modal="true"
+          onClick={() => setShowEscolaModal(false)}
+          style={{
+            position: 'fixed',
+            top: 0, left: 0, width: '100vw', height: '100vh',
+            backgroundColor: 'rgba(0,0,0,0.72)',
+            backdropFilter: 'blur(4px)',
+            display: 'flex', alignItems: 'center', justifyContent: 'center',
+            zIndex: 99999, padding: '20px'
+          }}
+        >
+          <div 
+            onClick={(e) => e.stopPropagation()}
+            style={{
+              backgroundColor: '#1d1d21',
+              borderRadius: '14px',
+              maxWidth: '680px',
+              width: '100%',
+              maxHeight: '90vh',
+              display: 'flex',
+              flexDirection: 'column',
+              boxShadow: '0 25px 50px -12px rgba(0, 0, 0, 0.25)',
+              overflow: 'hidden'
+            }}
+          >
+            <div style={{ padding: '20px 24px', borderBottom: '1px solid rgba(255,255,255,0.14)', color: '#fff', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+                <div>
+                  <h3 style={{ margin: 0, fontSize: '1.15rem', fontWeight: 'bold' }}>Guia da DRE</h3>
+                  <div style={{ fontSize: '0.78rem', color: '#c9c9d1' }}>Como interpretar os resultados da sua oficina mecânica</div>
+                </div>
+              </div>
+              <button onClick={() => setShowEscolaModal(false)} style={{ background: 'transparent', border: 'none', color: '#fff', fontSize: '1.2rem', cursor: 'pointer' }}>✕</button>
+            </div>
+
+            <div style={{ padding: '24px', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '16px', fontSize: '0.88rem', color: '#ffffff', lineHeight: 1.5 }}>
+              <div style={{ background: 'rgba(255,255,255,0.04)', padding: '14px', borderRadius: '8px', borderLeft: '4px solid #e3170a' }}>
+                <strong style={{ color: '#ffffff' }}>1. Receita Total:</strong> Total de vendas de serviços e peças geradas pela oficina no mês pelo regime de competência.
+              </div>
+              <div style={{ background: 'rgba(255,255,255,0.04)', padding: '14px', borderRadius: '8px', borderLeft: '4px solid #ff5a4d' }}>
+                <strong style={{ color: '#ffffff' }}>2. Custos Variáveis:</strong> Gastos que aumentam ou diminuem de acordo com o volume de carros atendidos (peças aplicadas no conserto e comissões dos mecânicos).
+              </div>
+              <div style={{ background: 'rgba(255,255,255,0.04)', padding: '14px', borderRadius: '8px', borderLeft: '4px solid #6e6e78' }}>
+                <strong style={{ color: '#ffffff' }}>3. Margem de Contribuição:</strong> Quanto a venda de serviços e peças realmente contribui para pagar as contas fixas da oficina e dar lucro aos sócios.
+              </div>
+              <div style={{ background: 'rgba(255,255,255,0.04)', padding: '14px', borderRadius: '8px', borderLeft: '4px solid #f5a524' }}>
+                <strong style={{ color: '#ffffff' }}>4. Custos Fixos Totais:</strong> Despesas que existem mesmo que a oficina não atenda nenhum carro (aluguel do galpão, contador, internet, IPTU, pró-labore fixo).
+              </div>
+              <div style={{ background: 'rgba(255,255,255,0.04)', padding: '14px', borderRadius: '8px', borderLeft: '4px solid #22e07a' }}>
+                <strong style={{ color: '#ffffff' }}>5. Ponto de Equilíbrio:</strong> É o faturamento exato onde a oficina não tem lucro nem prejuízo (zero a zero). Todo real faturado acima deste ponto é lucro puro!
+              </div>
+            </div>
+
+            <div style={{ padding: '14px 24px', borderTop: '1px solid rgba(255,255,255,0.14)', background: 'rgba(255,255,255,0.04)', textAlign: 'right' }}>
+              <button 
+                onClick={() => setShowEscolaModal(false)}
+                className="adm-primary"
+              >
+                Entendi!
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL: AJUSTES CONTÁBEIS */}
+      {showAdjustModal && (
+        <div 
+          role="dialog"
+          aria-modal="true"
+          onClick={() => setShowAdjustModal(false)}
+          style={{
+            position: 'fixed',
+            top: 0, left: 0, width: '100vw', height: '100vh',
+            backgroundColor: 'rgba(0,0,0,0.72)',
+            backdropFilter: 'blur(4px)',
+            display: 'flex', alignItems: 'center', justifyContent: 'center',
+            zIndex: 99999, padding: '20px'
+          }}
+        >
+          <div 
+            onClick={(e) => e.stopPropagation()}
+            style={{
+              backgroundColor: '#1d1d21',
+              borderRadius: '14px',
+              maxWidth: '560px',
+              width: '100%',
+              maxHeight: '90vh',
+              display: 'flex',
+              flexDirection: 'column',
+              boxShadow: '0 25px 50px -12px rgba(0, 0, 0, 0.25)',
+              overflow: 'hidden'
+            }}
+          >
+            <div style={{ padding: '20px 24px', borderBottom: '1px solid rgba(255,255,255,0.14)', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+              <h4 style={{ margin: 0, color: '#ffffff', fontSize: '1.1rem', fontWeight: 'bold' }}>
+                Lançar Ajuste Contábil Auditável ({selectedMonth})
+              </h4>
+              <button onClick={() => setShowAdjustModal(false)} style={{ background: 'transparent', border: 'none', color: '#c9c9d1', fontSize: '1.2rem', cursor: 'pointer' }}>✕</button>
+            </div>
+
+            <div style={{ padding: '24px', overflowY: 'auto' }}>
+              <form onSubmit={handleCriarAjuste} style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(210px, 1fr))', gap: '12px' }}>
+                  <div>
+                    <label style={{ fontSize: '0.8rem', color: '#c9c9d1', fontWeight: '600' }}>Tipo de Ajuste</label>
+                    <select
+                      value={novoAjuste.tipo}
+                      onChange={(e) => setNovoAjuste({ ...novoAjuste, tipo: e.target.value })}
+                      className="adm-select"
+                      style={{ marginTop: '4px' }}
+                    >
+                      <option value="depreciacao">Depreciação de Equipamentos / Elevadores</option>
+                      <option value="variacao_estoque">Variação de Estoque / CMV</option>
+                      <option value="ajuste_tributario">Ajuste Tributário (Simples/ISS)</option>
+                      <option value="provisao">Provisão de Encargos / Garantias</option>
+                      <option value="correcao">Correção Contábil</option>
+                      <option value="outros">Outros Ajustes Contábeis</option>
+                    </select>
+                  </div>
+
+                  <div>
+                    <label style={{ fontSize: '0.8rem', color: '#c9c9d1', fontWeight: '600' }}>Categoria DRE</label>
+                    <select
+                      value={novoAjuste.categoria_dre}
+                      onChange={(e) => {
+                        const catId = e.target.value;
+                        const grupo = CATEGORIAS_DRE[catId]?.grupo || 'despesa_operacional';
+                        const nat = (grupo === 'receita_bruta' || catId === 'RECEITA_FINANCEIRA')
+                          ? 'receita'
+                          : (grupo === 'custo_direto' ? 'custo' : 'despesa');
+                        setNovoAjuste({ ...novoAjuste, categoria_dre: catId, natureza: nat });
+                      }}
+                      className="adm-select"
+                      style={{ marginTop: '4px' }}
+                    >
+                      {Object.values(CATEGORIAS_DRE).map((cat) => (
+                        <option key={cat.id} value={cat.id}>{cat.nome}</option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
+
+                <div>
+                  <label style={{ fontSize: '0.8rem', color: '#c9c9d1', fontWeight: '600' }}>Descrição</label>
+                  <input
+                    type="text"
+                    placeholder="Ex: Depreciação mensal elevador automotivo"
+                    value={novoAjuste.descricao}
+                    onChange={(e) => setNovoAjuste({ ...novoAjuste, descricao: e.target.value })}
+                    className="adm-input"
+                    style={{ width: '100%', padding: '10px 12px', marginTop: '4px' }}
+                  />
+                </div>
+
+                <div>
+                  <label style={{ fontSize: '0.8rem', color: '#c9c9d1', fontWeight: '600' }}>Valor (R$)</label>
+                  <input
+                    type="number"
+                    step="0.01"
+                    placeholder="0,00"
+                    value={novoAjuste.valor}
+                    onChange={(e) => setNovoAjuste({ ...novoAjuste, valor: e.target.value })}
+                    className="adm-input"
+                    style={{ width: '100%', padding: '10px 12px', marginTop: '4px' }}
+                  />
+                </div>
+
+                <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px', marginTop: '6px' }}>
+                  <button
+                    type="button"
+                    onClick={() => setShowAdjustModal(false)}
+                    className="adm-btn-ghost"
+                  >
+                    Cancelar
+                  </button>
+                  <button
+                    type="submit"
+                    className="adm-primary"
+                  >
+                    Salvar Ajuste
+                  </button>
+                </div>
+              </form>
+
+              <div className="dre-aj-sec">
+                <h5>Ajustes do Período ({ajustes.length})</h5>
+                {ajustes.length === 0 ? (
+                  <p className="dre-aj-empty">Nenhum ajuste registrado para este mês.</p>
+                ) : (
+                  <div className="dre-aj-list">
+                    {ajustes.map((a) => (
+                      <div key={a.id} className="dre-aj-item">
+                        <div className="dre-aj-info">
+                          <strong>{a.descricao}</strong>
+                          <span>
+                            {a.tipo} • {CATEGORIAS_DRE[a.categoria_dre]?.nome || a.categoria_dre}
+                          </span>
+                        </div>
+                        <div className="dre-aj-right">
+                          <span className="dre-aj-val">{formatCurrency(a.valor)}</span>
+                          <button
+                            type="button"
+                            className="dre-aj-del"
+                            onClick={() => handleRemoverAjuste(a.id)}
+                            title="Remover este ajuste contábil"
+                          >
+                            Excluir
+                          </button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL: REVISAR CLASSIFICAÇÃO */}
+      {showClassifyModal && (
+        <div 
+          role="dialog"
+          aria-modal="true"
+          onClick={() => setShowClassifyModal(false)}
+          style={{
+            position: 'fixed',
+            top: 0, left: 0, width: '100vw', height: '100vh',
+            backgroundColor: 'rgba(0,0,0,0.72)',
+            backdropFilter: 'blur(4px)',
+            display: 'flex', alignItems: 'center', justifyContent: 'center',
+            zIndex: 99999, padding: '20px'
+          }}
+        >
+          <div 
+            onClick={(e) => e.stopPropagation()}
+            style={{
+              backgroundColor: '#1d1d21',
+              borderRadius: '14px',
+              maxWidth: '820px',
+              width: '100%',
+              maxHeight: '90vh',
+              display: 'flex',
+              flexDirection: 'column',
+              boxShadow: '0 25px 50px -12px rgba(0, 0, 0, 0.25)',
+              overflow: 'hidden'
+            }}
+          >
+            <div style={{ padding: '20px 24px', borderBottom: '1px solid rgba(255,255,255,0.14)', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+              <div>
+                <h4 style={{ margin: 0, color: '#ffffff', fontSize: '1.1rem', fontWeight: 'bold' }}>
+                  Classificação de Lançamentos Pendentes ({dreResult.pendencias?.length || 0})
+                </h4>
+                <div style={{ fontSize: '0.78rem', color: '#c9c9d1' }}>Revise ou altere a categoria contábil dos lançamentos do caixa</div>
+              </div>
+              <button onClick={() => setShowClassifyModal(false)} style={{ background: 'transparent', border: 'none', color: '#c9c9d1', fontSize: '1.2rem', cursor: 'pointer' }}>✕</button>
+            </div>
+
+            <div style={{ padding: '20px', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '10px' }}>
+              {(dreResult.pendencias || []).length === 0 ? (
+                <div style={{ padding: '24px', textAlign: 'center', color: 'var(--adm-ok)', fontWeight: 600 }}>
+                  ✓ Todos os lançamentos deste período já estão categorizados!
+                </div>
+              ) : (
+                (dreResult.pendencias || []).map((p, idx) => {
+                  const catSelecionada = pendenciaCats[p.id] ?? (p.categoria_dre !== 'PENDENTE' ? p.categoria_dre : 'DESPESA_ADMINISTRATIVA');
+                  return (
+                    <div key={p.id || idx} style={{ padding: '12px 16px', background: 'rgba(255,255,255,0.04)', borderRadius: '8px', border: '1px solid rgba(255,255,255,0.14)', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '10px' }}>
+                      <div>
+                        <div style={{ fontWeight: '700', color: '#ffffff', fontSize: '0.88rem' }}>{p.descricao}</div>
+                        <div style={{ fontSize: '0.75rem', color: '#c9c9d1', marginTop: '2px' }}>
+                          Origem: {p.origem} • {formatCurrency(p.valor)}{p.socio_nome ? ` • Sócio: ${p.socio_nome}` : ''}
+                        </div>
+                      </div>
+                      <div className="dre-sel">
+                        <select
+                          value={catSelecionada}
+                          onChange={(e) => setPendenciaCats(prev => ({ ...prev, [p.id]: e.target.value }))}
+                          style={{ padding: '6px 10px', borderRadius: '6px', border: '1px solid rgba(255,255,255,0.3)', color: '#fff', fontSize: '0.82rem', background: '#111114' }}
+                        >
+                          {Object.keys(CATEGORIAS_DRE).map(k => (
+                            <option key={k} value={k}>{CATEGORIAS_DRE[k].nome}</option>
+                          ))}
+                        </select>
+                        <button
+                          type="button"
+                          className="adm-primary"
+                          style={{ padding: '6px 14px', fontSize: '0.78rem' }}
+                          onClick={async () => {
+                            await handleClassificarItem(p, catSelecionada, p.socio_nome || null);
+                            setPendenciaCats(prev => {
+                              const next = { ...prev };
+                              delete next[p.id];
+                              return next;
+                            });
+                          }}
+                        >
+                          Salvar
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })
+              )}
+            </div>
+
+            <div style={{ padding: '14px 24px', borderTop: '1px solid rgba(255,255,255,0.14)', background: 'rgba(255,255,255,0.04)', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+              {(dreResult.pendencias || []).length > 0 ? (
+                <button
+                  onClick={handleAprovarSugestoes}
+                  className="adm-primary"
+                >
+                  Aprovar Todas as Sugestões
+                </button>
+              ) : <span />}
+              <button
+                onClick={() => setShowClassifyModal(false)}
+                style={{ padding: '8px 16px', background: 'rgba(255,255,255,0.14)', color: '#c9c9d1', border: 'none', borderRadius: '6px', fontWeight: '600', cursor: 'pointer' }}
+              >
+                Fechar
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+      </div>, document.body)}
+
+    </div>
+  );
+};
+
+// ========================================================
+// COMPONENTE: CARD ESTILO PNBOX (ACORDEÃO LIMPO E MODERNO)
+// ========================================================
+const PNBoxCard = ({
+  titulo,
+  valor,
+  percentual,
+  isExpanded,
+  onToggle,
+  hasTooltip,
+  tooltipText,
+  emptySubtitle,
+  isDestaque,
+  destaqueCor,
+  children
+}) => {
+  return (
+    <div style={{
+      background: '#1d1d21',
+      border: isDestaque ? `2px solid ${destaqueCor}` : '1px solid rgba(255,255,255,0.14)',
+      borderRadius: '8px',
+      overflow: 'hidden',
+      boxShadow: '0 1px 2px rgba(255,255,255,0.04)',
+      transition: 'border-color 0.2s ease, box-shadow 0.2s ease'
+    }}>
+      {/* Cabeçalho do Card (Clicável) */}
+      <div 
+        className="dre-card-h"
+        onClick={onToggle}
+        style={{
+          padding: '18px 24px',
+          display: 'flex',
+          justifyContent: 'space-between',
+          alignItems: 'center',
+          cursor: 'pointer',
+          userSelect: 'none',
+          background: isExpanded ? 'rgba(255,255,255,0.04)' : '#1d1d21'
+        }}
+      >
+        {/* Esquerda: Título com (?) */}
+        <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+          <span style={{ fontSize: '1.05rem', fontWeight: '700', color: '#ffffff' }}>
+            {titulo}
+          </span>
+          {hasTooltip && (
+            <span 
+              title={tooltipText}
+              style={{
+                width: '18px',
+                height: '18px',
+                borderRadius: '50%',
+                border: '1.5px solid #c9c9d1',
+                color: '#c9c9d1',
+                display: 'inline-flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                fontSize: '0.72rem',
+                fontWeight: 'bold',
+                cursor: 'help'
+              }}
+            >
+              ?
+            </span>
+          )}
+        </div>
+
+        {/* Direita: Valor, Percentual e Chevron */}
+        <div style={{ display: 'flex', alignItems: 'center', gap: '28px' }}>
+          <span style={{ fontSize: '1.05rem', fontWeight: '700', color: isDestaque ? destaqueCor : '#ffffff' }}>
+            {formatCurrency(valor)}
+          </span>
+          <span style={{ fontSize: '0.92rem', color: '#c9c9d1', minWidth: '65px', textAlign: 'right' }}>
+            {formatPercent(percentual)}
+          </span>
+          <span style={{ fontSize: '0.9rem', color: '#c9c9d1', transform: isExpanded ? 'rotate(180deg)' : 'rotate(0deg)', transition: 'transform 0.2s ease' }}>
+            ▼
+          </span>
+        </div>
+      </div>
+
+      {/* Subtítulo informativo quando recolhido ou quando não há dados */}
+      {!isExpanded && (
+        <div 
+          onClick={onToggle}
+          style={{
+            padding: '0 24px 16px',
+            fontSize: '0.82rem',
+            color: '#c9c9d1',
+            textAlign: 'center',
+            cursor: 'pointer'
+          }}
+        >
+          {emptySubtitle}
+          <div style={{ marginTop: '4px', fontSize: '0.75rem', color: '#c9c9d1' }}>
+            ▲
+          </div>
+        </div>
+      )}
+
+      {/* Conteúdo Expansível (Sublinhas e Lançamentos) */}
+      {isExpanded && children}
+    </div>
+  );
+};
+
+// ========================================================
+// COMPONENTE: SUB-LINHA COM DRILLDOWN DE LANÇAMENTOS E RASTREABILIDADE
+// ========================================================
+const SubLineRow = ({ nome, valor, totalBase, isDeducao, itens, isExpanded, onToggle }) => {
+  const perc = totalBase > 0 ? (Math.abs(valor) / totalBase) * 100 : 0;
+  const numItens = Array.isArray(itens) ? itens.length : 0;
+
+  return (
+    <div style={{ borderBottom: '1px solid rgba(255,255,255,0.14)' }}>
+      <div className="dre-sub-row">
+        <div className="dre-sub-name">
+          <span className="dre-sub-nome">{nome}</span>
+          {numItens > 0 && (
+            <button
+              onClick={onToggle}
+              style={{
+                background: isExpanded ? 'rgba(255,255,255,0.07)' : 'rgba(255,255,255,0.07)',
+                color: isExpanded ? '#c9c9d1' : '#c9c9d1',
+                border: '1px solid',
+                borderColor: isExpanded ? '#9a9aa6' : '#c9c9d1',
+                borderRadius: '6px',
+                padding: '3px 10px',
+                fontSize: '0.74rem',
+                fontWeight: '600',
+                cursor: 'pointer',
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '5px'
+              }}
+            >
+              {isExpanded ? '▲ Ocultar' : `▼ Ver de onde vem (${numItens} itens)`}
+            </button>
+          )}
+        </div>
+        <div className="dre-sub-vals">
+          <span className="dre-sub-val" style={{ color: isDeducao ? '#ff5a4d' : '#ffffff' }}>
+            {isDeducao && valor > 0 ? '-' : ''}{formatCurrency(valor)}
+          </span>
+          <span className="dre-sub-pct">
+            {formatPercent(perc)}
+          </span>
+        </div>
+      </div>
+
+      {/* Detalhamento dos lançamentos individuais com Origem e Conta Bancária */}
+      {isExpanded && numItens > 0 && (
+        <div style={{ background: 'rgba(255,255,255,0.04)', padding: '14px 20px', borderTop: '1px dashed #c9c9d1' }}>
+          <div style={{ 
+            fontSize: '0.74rem', 
+            color: '#c9c9d1', 
+            marginBottom: '10px', 
+            fontWeight: '700',
+            textTransform: 'uppercase',
+            letterSpacing: '0.04em',
+            display: 'flex',
+            justifyContent: 'space-between',
+            alignItems: 'center',
+            flexWrap: 'wrap',
+            gap: '6px'
+          }}>
+            <span>Origem detalhada de cada valor nesta linha:</span>
+            <span>Total: {formatCurrency(valor)} ({numItens} lançamentos)</span>
+          </div>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+            {itens.map((it, iIdx) => (
+              <div 
+                key={iIdx}
+                style={{
+                  display: 'flex',
+                  justifyContent: 'space-between',
+                  alignItems: 'center',
+                  padding: '9px 12px',
+                  background: '#1d1d21',
+                  borderRadius: '6px',
+                  fontSize: '0.8rem',
+                  border: '1px solid rgba(255,255,255,0.14)',
+                  boxShadow: '0 1px 2px rgba(255,255,255,0.04)',
+                  flexWrap: 'wrap',
+                  gap: '8px'
+                }}
+              >
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '4px', flex: '1 1 300px' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                    <strong style={{ color: '#ffffff', fontSize: '0.85rem' }}>{it.descricao}</strong>
+                    {it.socio_nome && (
+                      <span style={{
+                        background: 'rgba(255,255,255,0.07)',
+                        color: '#c9c9d1',
+                        padding: '1px 7px',
+                        borderRadius: '4px',
+                        fontSize: '0.72rem',
+                        fontWeight: '700'
+                      }}>
+                        Sócio: {it.socio_nome}
+                      </span>
+                    )}
+                  </div>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '0.73rem', color: '#c9c9d1', flexWrap: 'wrap' }}>
+                    <span>{it.data ? it.data.split('-').reverse().join('/') : 'Data n/d'}</span>
+                    <span>•</span>
+                    <span style={{ fontWeight: '500' }}>{it.origem}</span>
+                    {it.conta && (
+                      <>
+                        <span>•</span>
+                        <span style={{
+                          background: it.conta.includes('KAIRÓS') ? 'rgba(255,255,255,0.07)' : (it.conta.includes('ROMANOS') ? 'rgba(255,255,255,0.07)' : 'rgba(255,255,255,0.07)'),
+                          color: it.conta.includes('KAIRÓS') ? '#c9c9d1' : (it.conta.includes('ROMANOS') ? '#c9c9d1' : '#c9c9d1'),
+                          padding: '1px 7px',
+                          borderRadius: '4px',
+                          fontWeight: '700',
+                          border: '1px solid rgba(255,255,255,0.04)'
+                        }}>
+                          {it.tipo_origem === 'os' ? 'Entrou em' : 'Saiu de'}: {it.conta}
+                        </span>
+                      </>
+                    )}
+                    {it.cliente && (
+                      <>
+                        <span>•</span>
+                        <span>{it.cliente} {it.placa ? `(${it.placa})` : ''}</span>
+                      </>
+                    )}
+                    {it.mecanico && (
+                      <>
+                        <span>•</span>
+                        <span>Mecânico: {it.mecanico}</span>
+                      </>
+                    )}
+                  </div>
+                </div>
+                <div style={{ textAlign: 'right' }}>
+                  <span style={{ 
+                    fontWeight: '700', 
+                    fontSize: '0.88rem', 
+                    color: isDeducao ? '#ff5a4d' : '#ffffff' 
+                  }}>
+                    {isDeducao && it.valor > 0 ? '-' : ''}{formatCurrency(it.valor)}
+                  </span>
+                </div>
+              </div>
+            ))}
           </div>
         </div>
       )}
