@@ -23,20 +23,17 @@ const supabaseKey = process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.VITE_SU
 const supabase = createClient(supabaseUrl, supabaseKey);
 
 const app = express();
-// Proxy: cliente -> Vercel (rewrite) -> Render -> app. Com 2 saltos confiaveis,
-// req.ip = IP real do cliente em X-Forwarded-For (nao 'true': evita spoof total).
-app.set('trust proxy', 2);
+// Proxy: cliente -> Vercel (rewrite) -> Cloudflare -> LB do Render -> app.
+// Medido no deploy (IP_DEBUG, 02/12/2026): XFF = "cliente, vercel, cloudflare, 10.x"
+// + socket. trust proxy 4 -> req.ip = cliente (validado com proxy-addr).
+// Chamada direta ao onrender (sem Vercel) ainda permite forjar o IP, como antes.
+app.set('trust proxy', 4);
 
 // ======================================================
 // RATE LIMIT (por IP)
 // ======================================================
-// Chave do limite: 1º item do X-Forwarded-For (a Vercel o define com o IP do
-// cliente). Não depende da contagem de saltos do Render, então nunca junta
-// todos os usuários num balde só. Fallback: req.ip.
-const clientKey = (req) => {
-  const first = String(req.headers['x-forwarded-for'] || '').split(',')[0].trim();
-  return ipKeyGenerator(first || req.ip || 'sem-ip');
-};
+// Chave do limite: req.ip (resolvido pelo trust proxy acima).
+const clientKey = (req) => ipKeyGenerator(req.ip || 'sem-ip');
 const makeLimiter = (windowMs, limit) => rateLimit({
   windowMs,
   limit,
@@ -472,8 +469,7 @@ async function verifyTurnstile(token, ip) {
   }
 }
 function clientIp(req) {
-  const xff = req.headers['x-forwarded-for'];
-  return (typeof xff === 'string' && xff.split(',')[0].trim()) || req.ip || undefined;
+  return req.ip || undefined;
 }
 
 // Endpoint de Recuperação de Senha com link validado e branding Kairós
