@@ -45,6 +45,10 @@ const CompleteRegistration = () => {
 
       if (error) throw error;
 
+      // Senha inicial (CPF) é previsível: derruba outras sessões abertas com ela.
+      const { error: signOutError } = await supabase.auth.signOut({ scope: 'others' });
+      if (signOutError) console.warn('Falha ao encerrar outras sessões:', signOutError.message);
+
       setStatus('success');
       setTimeout(() => {
         navigate('/cliente');

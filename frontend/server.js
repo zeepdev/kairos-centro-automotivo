@@ -536,7 +536,7 @@ app.post('/api/forgot-password', forgotLimiter, async (req, res) => {
               
               <a href="${actionLink}" class="button">Redefinir Minha Senha</a>
               
-              <p class="notice">Se você não solicitou a redefinição de senha, ignore este e-mail tranquilamente. O seu acesso continuará seguro.<br/>Este link é válido por 1 hora.</p>
+              <p class="notice">Se você não solicitou a redefinição de senha, ignore este e-mail tranquilamente. O seu acesso continuará seguro.<br/>Este link é válido por 15 minutos.</p>
             </div>
             <div class="footer">
               &copy; ${new Date().getFullYear()} Kairós Centro Automotivo &bull; Todos os direitos reservados.

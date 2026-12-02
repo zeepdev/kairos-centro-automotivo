@@ -52,6 +52,10 @@ const ResetPassword = () => {
 
       if (error) throw new Error(error.message);
 
+      // Derruba sessões abertas em outros aparelhos/navegadores (mantém esta).
+      const { error: signOutError } = await supabase.auth.signOut({ scope: 'others' });
+      if (signOutError) console.warn('Falha ao encerrar outras sessões:', signOutError.message);
+
       setStatus('success');
       setMessage('✅ Senha alterada com sucesso! Redirecionando...');
       
