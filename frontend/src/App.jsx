@@ -13,6 +13,9 @@ import Navbar from './components/Navbar'
 import Testimonials from './components/Testimonials'
 import Footer from './components/Footer'
 import RouteMeta from './components/RouteMeta'
+import { SERVICOS, servicoPath } from './config/servicos'
+// sem lazy: o HTML estático do #root não pisca vazio enquanto o chunk carrega
+import ServicoPage from './components/ServicoPage'
 
 // Tudo que não é a home carrega sob demanda (o @react-pdf/renderer, usado só no Admin, sai do bundle público).
 const AdminDashboard = lazy(() => import('./components/Admin/AdminDashboard'))
@@ -72,6 +75,9 @@ function App() {
       <Route path="/completar-cadastro" element={<><CompleteRegistration /><Footer theme="dark" /></>} />
       <Route path="/cliente" element={<ClientDashboard />} />
       <Route path="/cafe-com-graxa" element={<CafeComGraxa />} />
+      {SERVICOS.map((s) => (
+        <Route key={s.slug} path={servicoPath(s.slug)} element={<ServicoPage slug={s.slug} />} />
+      ))}
       <Route path="/revisoes" element={<Revisoes />} />
       <Route path="/revisoes/:id" element={<RevisaoDetalhes />} />
       <Route path="*" element={<Navigate to="/" replace />} />

@@ -8,6 +8,10 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { PUBLIC_ROUTES, SITE_URL, canonicalUrl, routeFile } from '../src/config/seo.js';
+import {
+  SERVICOS, servicoPath, getBlocos, getLinksRelacionados, buildJsonLd, whatsappLink,
+  FAQ_TITULO, CTA_WHATSAPP, CTA_FORMULARIO, LINKS_TITULO,
+} from '../src/config/servicos.js';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const dist = path.join(root, 'dist');
@@ -63,12 +67,57 @@ function removeHeroPreload(html) {
   return out;
 }
 
+// Conteúdo estático das páginas de serviço: mesmo H1, parágrafos, listas e FAQ que o ServicoPage.jsx
+// renderiza (ambos leem src/config/servicos.js). O React substitui o conteúdo do #root ao montar.
+function renderServicoHtml(servico) {
+  const out = [];
+  out.push('<main style="max-width:820px;margin:0 auto;padding:120px 24px 60px;line-height:1.6">');
+  out.push(`<h1>${escapeText(servico.h1)}</h1>`);
+  out.push(`<p>${escapeText(servico.lead)}</p>`);
+  out.push(`<p><a href="${escapeAttr(whatsappLink(servico.whatsappMsg))}">${escapeText(CTA_WHATSAPP)}</a> | <a href="/#orcamento">${escapeText(CTA_FORMULARIO)}</a></p>`);
+  for (const b of getBlocos(servico)) {
+    if (b.tipo === 'h2') out.push(`<h2>${escapeText(b.texto)}</h2>`);
+    else if (b.tipo === 'p') out.push(`<p>${escapeText(b.texto)}</p>`);
+    else if (b.tipo === 'ul') out.push(`<ul>${b.itens.map((i) => `<li>${escapeText(i)}</li>`).join('')}</ul>`);
+  }
+  out.push(`<h2>${escapeText(FAQ_TITULO)}</h2>`);
+  for (const f of servico.faq) {
+    out.push(`<h3>${escapeText(f.q)}</h3>`);
+    out.push(`<p>${escapeText(f.a)}</p>`);
+  }
+  out.push(`<nav aria-label="${escapeAttr(LINKS_TITULO)}"><h2>${escapeText(LINKS_TITULO)}</h2><ul>`);
+  for (const l of getLinksRelacionados(servico.slug)) {
+    out.push(`<li><a href="${escapeAttr(l.href)}">${escapeText(l.label)}</a></li>`);
+  }
+  out.push('</ul></nav>');
+  out.push('</main>');
+  return out.join('\n');
+}
+
+// JSON-LD (Service + BreadcrumbList + FAQPage) antes de </head>. "<" escapado para não fechar o <script>.
+function renderJsonLd(servico) {
+  return buildJsonLd(servico)
+    .map((obj) => `    <script type="application/ld+json">\n${JSON.stringify(obj, null, 2).replace(/</g, '\\u003c')}\n    </script>\n`)
+    .join('');
+}
+
+function applyServico(html, servico) {
+  const rootRe = /<div id="root"><\/div>/;
+  if (!rootRe.test(html)) throw new Error('[seo-pages] <div id="root"></div> não encontrado no index.html');
+  if (!/<\/head>/.test(html)) throw new Error('[seo-pages] </head> não encontrado no index.html');
+  let out = html.replace(rootRe, () => `<div id="root">\n${renderServicoHtml(servico)}\n</div>`);
+  out = out.replace(/<\/head>/, () => `${renderJsonLd(servico)}  </head>`);
+  return out;
+}
+
 const generated = [];
 
 // 1) HTML por rota pública (exceto home)
 for (const route of PUBLIC_ROUTES) {
   if (route.path === '/') continue;
-  const html = removeHeroPreload(applyMeta(baseHtml, route));
+  let html = removeHeroPreload(applyMeta(baseHtml, route));
+  const servico = SERVICOS.find((s) => servicoPath(s.slug) === route.path);
+  if (servico) html = applyServico(html, servico);
   const file = routeFile(route.path);
   fs.writeFileSync(path.join(dist, file), html);
   generated.push(file);

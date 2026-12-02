@@ -4,6 +4,7 @@
 // Este módulo é JS puro (sem JSX/import de assets) para poder rodar também no Node.
 // Dados da empresa (nome, URL) vêm de oficina.js.
 import { OFICINA } from './oficina.js';
+import { SERVICOS, servicoPath } from './servicos.js';
 
 export const SITE_URL = OFICINA.siteUrl.replace(/\/+$/, '');
 export const SITE_NAME = OFICINA.nome;
@@ -22,6 +23,8 @@ export const PUBLIC_ROUTES = [
     title: HOME_TITLE,
     description: HOME_DESCRIPTION,
   },
+  // Páginas de serviço (textos em servicos.js; o build grava o conteúdo estático delas).
+  ...SERVICOS.map((s) => ({ path: servicoPath(s.slug), title: s.title, description: s.description })),
   {
     path: '/revisoes',
     title: `Pacotes de Revisão Automotiva | ${SITE_NAME}`,

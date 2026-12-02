@@ -1,4 +1,5 @@
 import React from 'react';
+import { Link } from 'react-router-dom';
 import Reveal from './Reveal';
 
 const ico = { fill: 'none', stroke: 'currentColor', strokeWidth: 1.6, strokeLinecap: 'round', strokeLinejoin: 'round' };
@@ -22,11 +23,11 @@ const Icons = {
 };
 
 const services = [
-  { title: 'Troca de Óleo', desc: 'Lubrificação e proteção para o motor.', icon: 'oleo' },
-  { title: 'Suspensão', desc: 'Mais estabilidade, conforto e segurança.', icon: 'suspensao' },
-  { title: 'Alinhamento e Balanceamento', desc: 'Mais segurança e vida útil dos pneus.', icon: 'alinhamento' },
-  { title: 'Freios', desc: 'Segurança que você pode confiar.', icon: 'freios' },
-  { title: 'Revisão Completa', desc: 'Seu carro sempre pronto para qualquer caminho.', icon: 'revisao' },
+  { title: 'Troca de Óleo', desc: 'Lubrificação e proteção para o motor.', icon: 'oleo', to: '/troca-de-oleo-goiania' },
+  { title: 'Suspensão', desc: 'Mais estabilidade, conforto e segurança.', icon: 'suspensao', to: '/suspensao-automotiva-goiania' },
+  { title: 'Alinhamento e Balanceamento', desc: 'Mais segurança e vida útil dos pneus.', icon: 'alinhamento', to: '/alinhamento-e-balanceamento-goiania' },
+  { title: 'Freios', desc: 'Segurança que você pode confiar.', icon: 'freios', to: '/freios-goiania' },
+  { title: 'Revisão Completa', desc: 'Seu carro sempre pronto para qualquer caminho.', icon: 'revisao', to: '/revisoes' },
 ];
 
 const Services = () => {
@@ -45,12 +46,26 @@ const Services = () => {
           {services.map((srv, idx) => (
             <Reveal key={srv.title} className="service-card shine" delay={idx * 90}>
               <div className="service-icon">{Icons[srv.icon]}</div>
-              <h3>{srv.title}</h3>
+              <h3><Link to={srv.to} className="service-link">{srv.title}</Link></h3>
               <p style={{ color: 'var(--text-muted)', marginTop: '10px', fontSize: '0.9rem' }}>{srv.desc}</p>
+              <span className="service-more" aria-hidden="true">Ver serviço &rsaquo;</span>
             </Reveal>
           ))}
         </div>
       </div>
+
+      <style>{`
+        .service-link { color: inherit; }
+        /* Link esticado: o card inteiro é clicável sem mudar o layout */
+        .service-link::after { content: ''; position: absolute; inset: 0; z-index: 2; }
+        .service-link:focus-visible { outline: none; }
+        .service-link:focus-visible::after { outline: 2px solid var(--accent-color); outline-offset: -2px; border-radius: 14px; }
+        /* cards alinhados: título em 2 linhas fixas e "Ver serviço" sempre no pé */
+        .services-grid .service-card { display: flex; flex-direction: column; align-items: center; }
+        .services-grid .service-card h3 { min-height: 2.5em; display: flex; align-items: center; justify-content: center; line-height: 1.2; }
+        .service-more { display: inline-block; margin-top: auto; padding-top: 14px; font-family: 'Archivo', sans-serif; font-weight: 700; font-size: 0.78rem; letter-spacing: 1px; text-transform: uppercase; color: var(--accent-color); }
+        .service-card:hover .service-link { color: var(--accent-color); }
+      `}</style>
     </section>
   );
 };

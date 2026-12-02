@@ -35,7 +35,13 @@ const Footer = ({ theme = 'dark' }) => {
       scrollTo(id);
     },
   });
-  const servicos = ['Troca de Óleo', 'Suspensão', 'Alinhamento e Balanceamento', 'Freios', 'Revisão Completa'];
+  const servicos = [
+    { nome: 'Troca de Óleo', to: '/troca-de-oleo-goiania' },
+    { nome: 'Suspensão', to: '/suspensao-automotiva-goiania' },
+    { nome: 'Alinhamento e Balanceamento', to: '/alinhamento-e-balanceamento-goiania' },
+    { nome: 'Freios', to: '/freios-goiania' },
+    { nome: 'Revisão Completa', to: '/revisoes' },
+  ];
 
   return (
     <footer className="site-footer">
@@ -75,7 +81,7 @@ const Footer = ({ theme = 'dark' }) => {
 
         <div className="footer-col">
           <h4>Serviços</h4>
-          {servicos.map((s) => <a key={s} {...sectionLink('servicos')}>{s}</a>)}
+          {servicos.map((s) => <Link key={s.to} to={s.to}>{s.nome}</Link>)}
         </div>
 
         <div className="footer-col footer-contact">
@@ -93,7 +99,7 @@ const Footer = ({ theme = 'dark' }) => {
       </div>
 
       <div className="footer-bottom container">
-        <span>© {new Date().getFullYear()} {OFICINA.nome}. Todos os direitos reservados.</span>
+        <span>© {new Date().getFullYear()} {OFICINA.nome}. Todos os direitos reservados. <span style={{ opacity: 0.75 }}>Antiga {OFICINA.nomeAntigo}</span></span>
         <span>Developed by: <a href="https://clickakystudio.com/" target="_blank" rel="noopener noreferrer" style={{ color: 'var(--accent-color)', fontWeight: '600' }}>Click Aky</a></span>
       </div>
 

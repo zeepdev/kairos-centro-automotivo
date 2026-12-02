@@ -4,6 +4,10 @@
       "source": "/api/(.*)",
       "destination": "https://kairos-api-u6cs.onrender.com/api/$1"
     },
+    { "source": "/troca-de-oleo-goiania{/}?", "destination": "/troca-de-oleo-goiania.html" },
+    { "source": "/suspensao-automotiva-goiania{/}?", "destination": "/suspensao-automotiva-goiania.html" },
+    { "source": "/alinhamento-e-balanceamento-goiania{/}?", "destination": "/alinhamento-e-balanceamento-goiania.html" },
+    { "source": "/freios-goiania{/}?", "destination": "/freios-goiania.html" },
     { "source": "/revisoes{/}?", "destination": "/revisoes.html" },
     { "source": "/revisoes/basica{/}?", "destination": "/revisoes-basica.html" },
     { "source": "/revisoes/premium{/}?", "destination": "/revisoes-premium.html" },

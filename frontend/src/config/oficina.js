@@ -12,6 +12,10 @@ export const OFICINA = {
   instagram: 'https://www.instagram.com/kairos.aumotivo/',
   instagramHandle: '@kairos.aumotivo',
   siteUrl: 'https://www.kairoscentroautomotivo.com',
+  // Nome antigo da oficina (o domínio antigo redireciona para este site).
+  nomeAntigo: 'Kadosh Auto Center',
+  // Horário de atendimento (o mesmo do JSON-LD AutoRepair em index.html).
+  horario: 'segunda a sexta, das 8h às 18h',
   // Perfil da Empresa no Google (ID de Knowledge Graph) e link de mapa pela ficha.
   googlePerfil: 'https://www.google.com/search?kgmid=/g/11zzm16ybr',
   mapsUrl: 'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent('Kairós Centro Automotivo, Av. Goiás 6144, Goiânia - GO'),
