@@ -1,3 +1,4 @@
+import { apiFetch } from '../../lib/apiFetch';
 import React, { useState, useEffect } from 'react';
 import { supabase } from '../../lib/supabase';
 
@@ -44,7 +45,7 @@ const InvoiceModal = ({ atendimento, onClose, onSuccess }) => {
     setDbWarning(null);
 
     try {
-      const response = await fetch(`${API_URL}/api/invoice/emit`, {
+      const response = await apiFetch(`${API_URL}/api/invoice/emit`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({

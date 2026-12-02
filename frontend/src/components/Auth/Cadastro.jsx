@@ -1,4 +1,5 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
+import Turnstile from '../common/Turnstile';
 import { supabase } from '../../lib/supabase';
 import { consultarPlaca } from '../../lib/placaApi';
 import { validarCPF } from '../../lib/cpf';
@@ -23,6 +24,8 @@ const Cadastro = () => {
     ano: ''
   });
 
+  const [captchaToken, setCaptchaToken] = useState(null);
+  const tsRef = useRef(null);
   const [status, setStatus] = useState('idle');
   const [errorMessage, setErrorMessage] = useState('');
   const [buscandoPlaca, setBuscandoPlaca] = useState(false);
@@ -72,7 +75,8 @@ const Cadastro = () => {
       // 1. Criar o usuário no Supabase Auth
       const { data: authData, error: authError } = await supabase.auth.signUp({
         email: formData.email,
-        password: formData.senha
+        password: formData.senha,
+        options: { captchaToken }
       });
 
       if (authError) throw new Error(authError.message);
@@ -97,6 +101,13 @@ const Cadastro = () => {
         })
       });
 
+      if (res.status === 429) {
+        const r429 = await res.json().catch(() => ({}));
+        setErrorMessage(r429.error || 'Muitas tentativas. Aguarde alguns minutos e tente de novo.');
+        setStatus('error');
+        return;
+      }
+
       if (!res.ok) {
         const errData = await res.json();
         throw new Error("Erro ao salvar dados do veículo/cliente: " + errData.error);
@@ -111,6 +122,9 @@ const Cadastro = () => {
       console.error(error);
       setErrorMessage(translateError(error.message));
       setStatus('error');
+    } finally {
+      setCaptchaToken(null);
+      tsRef.current?.reset();
     }
   };
 
@@ -224,7 +238,9 @@ const Cadastro = () => {
         
         {status === 'success' && <div style={{ color: '#4ade80', marginTop: '20px', textAlign: 'center', fontWeight: 'bold' }}>✅ Quase lá! Enviamos um link de confirmação para o seu e-mail. Por favor, acesse sua caixa de entrada e clique no link para ativar sua conta.</div>}
 
-        <button type="submit" className="btn" style={{ width: '100%', marginTop: '30px' }} disabled={status === 'loading'}>
+        <Turnstile ref={tsRef} onToken={setCaptchaToken} theme="dark" />
+
+        <button type="submit" className="btn" style={{ width: '100%', marginTop: '30px' }} disabled={status === 'loading' || !captchaToken}>
           {status === 'loading' ? 'Criando Conta...' : 'Finalizar Cadastro'}
         </button>
 

@@ -5,6 +5,7 @@ import { createRequire } from 'module';
 import { Resend } from 'resend';
 import { createClient } from '@supabase/supabase-js';
 import multer from 'multer';
+import rateLimit, { ipKeyGenerator } from 'express-rate-limit';
 import { google } from 'googleapis';
 import { Readable } from 'stream';
 import { GoogleGenerativeAI } from '@google/generative-ai';
@@ -22,8 +23,87 @@ const supabaseKey = process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.VITE_SU
 const supabase = createClient(supabaseUrl, supabaseKey);
 
 const app = express();
+// Proxy: cliente -> Vercel (rewrite) -> Render -> app. Com 2 saltos confiaveis,
+// req.ip = IP real do cliente em X-Forwarded-For (nao 'true': evita spoof total).
+app.set('trust proxy', 2);
+
+// ======================================================
+// RATE LIMIT (por IP)
+// ======================================================
+// Chave do limite: 1º item do X-Forwarded-For (a Vercel o define com o IP do
+// cliente). Não depende da contagem de saltos do Render, então nunca junta
+// todos os usuários num balde só. Fallback: req.ip.
+const clientKey = (req) => {
+  const first = String(req.headers['x-forwarded-for'] || '').split(',')[0].trim();
+  return ipKeyGenerator(first || req.ip || 'sem-ip');
+};
+const makeLimiter = (windowMs, limit) => rateLimit({
+  windowMs,
+  limit,
+  keyGenerator: clientKey,
+  standardHeaders: true,
+  legacyHeaders: false,
+  handler: (req, res, _next, options) => {
+    const resetMs = req.rateLimit?.resetTime ? req.rateLimit.resetTime.getTime() - Date.now() : options.windowMs;
+    const minutos = Math.max(1, Math.ceil(resetMs / 60000));
+    res.status(429).json({
+      success: false,
+      error: `Muitas tentativas. Aguarde ${minutos} minuto${minutos > 1 ? 's' : ''} e tente de novo.`
+    });
+  }
+});
+const MIN = 60 * 1000;
+const globalLimiter = makeLimiter(MIN, 100);
+const orcamentoLimiter = makeLimiter(10 * MIN, 5);
+const forgotLimiter = makeLimiter(15 * MIN, 3);
+const registerLimiter = makeLimiter(15 * MIN, 5);
+const placaLimiter = makeLimiter(MIN, 20);
+const heavyLimiter = makeLimiter(MIN, 10);
+
 app.use(cors());
+// Diagnóstico temporário (só com IP_DEBUG=true): confere no deploy de onde vem o IP.
+if (process.env.IP_DEBUG === 'true') {
+  app.use('/api/status', (req, _res, next) => {
+    console.log('[IP_DEBUG]', JSON.stringify({ ip: req.ip, ips: req.ips, xff: req.headers['x-forwarded-for'], xvff: req.headers['x-vercel-forwarded-for'], xreal: req.headers['x-real-ip'], key: clientKey(req) }));
+    next();
+  });
+}
+app.use('/api', globalLimiter);
 app.use(express.json());
+
+// ======================================================
+// AUTENTICACAO (Bearer JWT do Supabase)
+// ======================================================
+async function authFromHeader(req) {
+  const h = req.headers.authorization || '';
+  const m = h.match(/^Bearer\s+(.+)$/i);
+  if (!m) return null;
+  const { data, error } = await supabase.auth.getUser(m[1]);
+  if (error || !data?.user) return null;
+  return data.user;
+}
+async function requireUser(req, res, next) {
+  try {
+    const user = await authFromHeader(req);
+    if (!user) return res.status(401).json({ success: false, error: 'Autenticação necessária.' });
+    req.user = user;
+    next();
+  } catch (e) {
+    return res.status(401).json({ success: false, error: 'Autenticação necessária.' });
+  }
+}
+async function requireAdmin(req, res, next) {
+  await requireUser(req, res, async () => {
+    try {
+      const { data, error } = await supabase.from('clientes').select('is_admin').eq('id', req.user.id).single();
+      if (error || !data?.is_admin) return res.status(403).json({ success: false, error: 'Acesso restrito a administradores.' });
+      next();
+    } catch (e) {
+      return res.status(403).json({ success: false, error: 'Acesso restrito a administradores.' });
+    }
+  });
+}
+
 
 // ======================================================
 // CONFIGURAÇÃO DAS APIs DE CONSULTA DE PLACA
@@ -95,7 +175,7 @@ async function cacheSet(placa, dados) {
 // ======================================================
 // ENDPOINT
 // ======================================================
-app.get('/api/placa/:placa', async (req, res) => {
+app.get('/api/placa/:placa', placaLimiter, async (req, res) => {
   const { placa } = req.params;
   const placaLimpa = placa.replace(/[^A-Za-z0-9]/g, '').toUpperCase();
 
@@ -312,7 +392,7 @@ async function consultarPlacaComFallback(placa) {
 
 
 // Endpoint de envio de e-mails (Atualização de Serviço)
-app.post('/api/send-update-email', async (req, res) => {
+app.post('/api/send-update-email', heavyLimiter, requireAdmin, async (req, res) => {
   const { clientEmail, clientName, carInfo, descricao, fotoUrl } = req.body;
 
   if (!clientEmail) {
@@ -360,9 +440,48 @@ app.post('/api/send-update-email', async (req, res) => {
   }
 });
 
+// --- Cloudflare Turnstile (anti-bot) — FALHA FECHADA ---
+async function verifyTurnstile(token, ip) {
+  const secret = process.env.TURNSTILE_SECRET_KEY;
+  if (!secret) {
+    if (process.env.TURNSTILE_DEV_BYPASS === 'true') {
+      console.warn('⚠️ [Turnstile] TURNSTILE_SECRET_KEY ausente e TURNSTILE_DEV_BYPASS=true: validação ignorada.');
+      return { ok: true };
+    }
+    console.error('❌ [Turnstile] TURNSTILE_SECRET_KEY não definida. Requisição recusada.');
+    return { ok: false, status: 503, error: 'Verificação anti-bot indisponível.' };
+  }
+  if (!token || typeof token !== 'string' || token.length > 2048) {
+    return { ok: false, status: 400, error: 'Verificação anti-bot ausente.' };
+  }
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), 8000);
+  try {
+    const body = new URLSearchParams({ secret, response: token });
+    if (ip) body.append('remoteip', ip);
+    const r = await fetch('https://challenges.cloudflare.com/turnstile/v0/siteverify', { method: 'POST', body, signal: ctrl.signal });
+    const data = await r.json();
+    if (data && data.success === true) return { ok: true };
+    console.warn('❌ [Turnstile] Token rejeitado:', data && data['error-codes']);
+    return { ok: false, status: 403, error: 'Verificação anti-bot falhou. Tente novamente.' };
+  } catch (err) {
+    console.error('❌ [Turnstile] Erro de rede/timeout ao verificar:', err.message);
+    return { ok: false, status: 403, error: 'Não foi possível validar a verificação anti-bot.' };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+function clientIp(req) {
+  const xff = req.headers['x-forwarded-for'];
+  return (typeof xff === 'string' && xff.split(',')[0].trim()) || req.ip || undefined;
+}
+
 // Endpoint de Recuperação de Senha com link validado e branding Kairós
-app.post('/api/forgot-password', async (req, res) => {
-  const { email, origin } = req.body || {};
+app.post('/api/forgot-password', forgotLimiter, async (req, res) => {
+  const { email, origin, turnstileToken } = req.body || {};
+
+  const ts = await verifyTurnstile(turnstileToken, clientIp(req));
+  if (!ts.ok) return res.status(ts.status).json({ success: false, error: ts.error });
 
   if (!email) {
     return res.status(400).json({ success: false, error: 'E-mail não fornecido.' });
@@ -441,72 +560,90 @@ app.post('/api/forgot-password', async (req, res) => {
 });
 
 // Endpoint de notificação para administradores (Novo Orçamento)
-app.post('/api/send-budget-notification', async (req, res) => {
-  const { nome, email, telefone, whatsapp, placa, servicoDesejado, descricao, dataAgendamento } = req.body;
+// Envia o e-mail de "Novo Orçamento" aos administradores (usado pelas rotas de notificação e de orçamento público)
+async function notifyAdminsNewBudget(fields) {
+  const esc = (v) => String(v ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+  const nome = esc(fields.nome), email = esc(fields.email), telefone = esc(fields.telefone), whatsapp = esc(fields.whatsapp);
+  const placa = esc(fields.placa), servicoDesejado = esc(fields.servicoDesejado), descricao = esc(fields.descricao), dataAgendamento = esc(fields.dataAgendamento);
+  console.log('🔍 Buscando administradores para notificação...');
+  
+  // Resend no plano gratuito só permite envio para o dono da conta.
+  const { data: admins, error: adminError } = await supabase
+    .from('clientes')
+    .select('email, nome')
+    .eq('is_admin', true);
+  if (adminError) throw adminError;
+  let adminEmails = admins?.map(a => a.email).filter(e => !!e) || [];
+  if (!adminEmails.includes('centroautomotivokairos09@gmail.com')) {
+    adminEmails.unshift('centroautomotivokairos09@gmail.com');
+  }
+
+  // Fallback caso não encontre nenhum admin por algum motivo
+  if (adminEmails.length === 0) {
+    adminEmails = ['centroautomotivokairos09@gmail.com', 'isaqueduarte07@gmail.com'];
+  }
+
+  console.log(`📧 Enviando notificação para: ${adminEmails.join(', ')}`);
+
+  // 2. Enviar o e-mail via Resend
+  const data = await resend.emails.send({
+    from: 'Kairós Centro Automotivo <contato@kairoscentroautomotivo.com>',
+    to: adminEmails,
+    subject: `🆕 Novo Orçamento: ${String(fields.nome || '').replace(/[\r\n]+/g, ' ').slice(0, 80)} - ${String(fields.placa || '').replace(/[\r\n]+/g, ' ').slice(0, 10)}`,
+    html: `
+      <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto; background-color: #0c0c0c; color: #fff; padding: 30px; border-radius: 8px; border: 1px solid #333;">
+        <h2 style="color: #ae0d05; text-align: center; text-transform: uppercase; margin-bottom: 30px;">Novo Orçamento Recebido</h2>
+        
+        <div style="background-color: #111; padding: 20px; border-radius: 8px; margin-bottom: 25px;">
+          <h3 style="color: #ae0d05; margin-top: 0; border-bottom: 1px solid #333; padding-bottom: 10px;">Dados do Cliente</h3>
+          <p><strong>Nome:</strong> ${nome}</p>
+          <p><strong>E-mail:</strong> ${email || 'Não informado'}</p>
+          <p><strong>Telefone:</strong> ${telefone || 'Não informado'}</p>
+          <p><strong>WhatsApp:</strong> ${whatsapp || 'Não informado'}</p>
+        </div>
+
+        <div style="background-color: #111; padding: 20px; border-radius: 8px; margin-bottom: 25px;">
+          <h3 style="color: #ae0d05; margin-top: 0; border-bottom: 1px solid #333; padding-bottom: 10px;">Veículo e Serviço</h3>
+          <p><strong>Placa:</strong> <span style="background: #ae0d05; color: #fff; padding: 2px 8px; border-radius: 4px; font-weight: bold;">${placa}</span></p>
+          <p><strong>Serviço:</strong> ${servicoDesejado}</p>
+          <p><strong>Agendamento:</strong> ${dataAgendamento || 'Não solicitado'}</p>
+        </div>
+
+        <div style="background-color: #111; padding: 20px; border-radius: 8px; margin-bottom: 25px;">
+          <h3 style="color: #ae0d05; margin-top: 0; border-bottom: 1px solid #333; padding-bottom: 10px;">Descrição do Problema</h3>
+          <p style="font-style: italic; color: #ddd;">"${descricao}"</p>
+        </div>
+
+        <p style="text-align: center; margin-top: 40px;">
+          <a href="https://www.kairoscentroautomotivo.com/admin" style="background-color: #ae0d05; color: #fff; padding: 14px 28px; text-decoration: none; border-radius: 6px; font-weight: bold; display: inline-block;">
+            Ver no Painel Administrativo
+          </a>
+        </p>
+        
+        <p style="text-align: center; font-size: 12px; color: #666; margin-top: 50px;">
+          Sistema de Notificações Kairós Centro Automotivo
+        </p>
+      </div>
+    `
+  });
+  return { adminEmails, data };
+}
+
+app.post('/api/send-budget-notification', orcamentoLimiter, async (req, res) => {
+  const { nome, email, telefone, whatsapp, placa, servicoDesejado, descricao, dataAgendamento, turnstileToken } = req.body || {};
+
+  // Bearer válido dispensa Turnstile; Bearer inválido => 401; sem Bearer => Turnstile.
+  if (/^Bearer\s+/i.test(req.headers.authorization || '')) {
+    let u = null;
+    try { u = await authFromHeader(req); } catch { u = null; }
+    if (!u) return res.status(401).json({ success: false, error: 'Autenticação necessária.' });
+  } else {
+    const ts = await verifyTurnstile(turnstileToken, clientIp(req));
+    if (!ts.ok) return res.status(ts.status).json({ success: false, error: ts.error });
+  }
 
   try {
-    console.log('🔍 Buscando administradores para notificação...');
-    
-    // Resend no plano gratuito só permite envio para o dono da conta.
-    const { data: admins, error: adminError } = await supabase
-      .from('clientes')
-      .select('email, nome')
-      .eq('is_admin', true);
-    if (adminError) throw adminError;
-    let adminEmails = admins?.map(a => a.email).filter(e => !!e) || [];
-    if (!adminEmails.includes('centroautomotivokairos09@gmail.com')) {
-      adminEmails.unshift('centroautomotivokairos09@gmail.com');
-    }
-
-    // Fallback caso não encontre nenhum admin por algum motivo
-    if (adminEmails.length === 0) {
-      adminEmails = ['centroautomotivokairos09@gmail.com', 'isaqueduarte07@gmail.com'];
-    }
-
-    console.log(`📧 Enviando notificação para: ${adminEmails.join(', ')}`);
-
-    // 2. Enviar o e-mail via Resend
-    const data = await resend.emails.send({
-      from: 'Kairós Centro Automotivo <contato@kairoscentroautomotivo.com>',
-      to: adminEmails,
-      subject: `🆕 Novo Orçamento: ${nome} - ${placa}`,
-      html: `
-        <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto; background-color: #0c0c0c; color: #fff; padding: 30px; border-radius: 8px; border: 1px solid #333;">
-          <h2 style="color: #ae0d05; text-align: center; text-transform: uppercase; margin-bottom: 30px;">Novo Orçamento Recebido</h2>
-          
-          <div style="background-color: #111; padding: 20px; border-radius: 8px; margin-bottom: 25px;">
-            <h3 style="color: #ae0d05; margin-top: 0; border-bottom: 1px solid #333; padding-bottom: 10px;">Dados do Cliente</h3>
-            <p><strong>Nome:</strong> ${nome}</p>
-            <p><strong>E-mail:</strong> ${email || 'Não informado'}</p>
-            <p><strong>Telefone:</strong> ${telefone || 'Não informado'}</p>
-            <p><strong>WhatsApp:</strong> ${whatsapp || 'Não informado'}</p>
-          </div>
-
-          <div style="background-color: #111; padding: 20px; border-radius: 8px; margin-bottom: 25px;">
-            <h3 style="color: #ae0d05; margin-top: 0; border-bottom: 1px solid #333; padding-bottom: 10px;">Veículo e Serviço</h3>
-            <p><strong>Placa:</strong> <span style="background: #ae0d05; color: #fff; padding: 2px 8px; border-radius: 4px; font-weight: bold;">${placa}</span></p>
-            <p><strong>Serviço:</strong> ${servicoDesejado}</p>
-            <p><strong>Agendamento:</strong> ${dataAgendamento || 'Não solicitado'}</p>
-          </div>
-
-          <div style="background-color: #111; padding: 20px; border-radius: 8px; margin-bottom: 25px;">
-            <h3 style="color: #ae0d05; margin-top: 0; border-bottom: 1px solid #333; padding-bottom: 10px;">Descrição do Problema</h3>
-            <p style="font-style: italic; color: #ddd;">"${descricao}"</p>
-          </div>
-
-          <p style="text-align: center; margin-top: 40px;">
-            <a href="https://www.kairoscentroautomotivo.com/admin" style="background-color: #ae0d05; color: #fff; padding: 14px 28px; text-decoration: none; border-radius: 6px; font-weight: bold; display: inline-block;">
-              Ver no Painel Administrativo
-            </a>
-          </p>
-          
-          <p style="text-align: center; font-size: 12px; color: #666; margin-top: 50px;">
-            Sistema de Notificações Kairós Centro Automotivo
-          </p>
-        </div>
-      `
-    });
-
+    const { adminEmails, data } = await notifyAdminsNewBudget({ nome, email, telefone, whatsapp, placa, servicoDesejado, descricao, dataAgendamento });
     res.json({ success: true, recipients: adminEmails, data });
   } catch (error) {
     console.error('❌ Erro ao notificar admins:', error);
@@ -514,10 +651,71 @@ app.post('/api/send-budget-notification', async (req, res) => {
   }
 });
 
+// Orçamento público: grava no servidor (service role) após checar Turnstile e notifica os admins.
+// Whitelist exata das colunas que os formulários públicos gravam; demais campos do body são ignorados.
+const ORC_PUBLICO_CAMPOS = {
+  nome: { max: 120, required: true },
+  email: { max: 160 },
+  telefone: { max: 30 },
+  whatsapp: { max: 30, required: true },
+  cep: { max: 12 },
+  placa: { max: 12 },
+  servicoDesejado: { max: 120, required: true },
+  descricao: { max: 2000 },
+  dataAgendamento: { max: 200 }
+};
+app.post('/api/orcamentos/publico', orcamentoLimiter, async (req, res) => {
+  const body = req.body && typeof req.body === 'object' ? req.body : {};
+
+  let clienteId = null;
+  if (/^Bearer\s+/i.test(req.headers.authorization || '')) {
+    let u = null;
+    try { u = await authFromHeader(req); } catch { u = null; }
+    if (!u) return res.status(401).json({ success: false, error: 'Autenticação necessária.' });
+    clienteId = u.id;
+  } else {
+    const ts = await verifyTurnstile(body.turnstileToken, clientIp(req));
+    if (!ts.ok) return res.status(ts.status).json({ success: false, error: ts.error });
+  }
+
+  const row = {};
+  for (const [k, cfg] of Object.entries(ORC_PUBLICO_CAMPOS)) {
+    let v = body[k];
+    if (v === undefined || v === null) v = '';
+    if (typeof v !== 'string') return res.status(400).json({ success: false, error: `Campo inválido: ${k}.` });
+    v = v.trim();
+    if (v.length > cfg.max) return res.status(400).json({ success: false, error: `Campo muito longo: ${k}.` });
+    if (cfg.required && !v) return res.status(400).json({ success: false, error: `Campo obrigatório: ${k}.` });
+    row[k] = v;
+  }
+  if (row.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(row.email)) {
+    return res.status(400).json({ success: false, error: 'E-mail inválido.' });
+  }
+  row.avaliacaoSite = '5'; // valor padrão que o frontend sempre enviou
+  if (clienteId) row.cliente_id = clienteId;
+
+  try {
+    const { data, error } = await supabase.from('orcamentos').insert([row]).select('id').single();
+    if (error) {
+      console.error('❌ [OrcamentoPublico] Erro ao inserir:', error);
+      return res.status(500).json({ success: false, error: 'Não foi possível registrar a solicitação.' });
+    }
+    try {
+      await notifyAdminsNewBudget(row);
+    } catch (e) {
+      console.error('❌ [OrcamentoPublico] Orçamento salvo, falha ao notificar:', e.message);
+    }
+    return res.json({ success: true, id: data.id });
+  } catch (e) {
+    console.error('❌ [OrcamentoPublico] Erro interno:', e);
+    return res.status(500).json({ success: false, error: 'Erro interno.' });
+  }
+});
+
 // ======================================================
 // ALERTA DE GASTOS FIXOS & CONTRATOS A VENCER (7 DIAS ANTES)
 // ======================================================
-app.post('/api/send-gastos-fixos-alert', async (req, res) => {
+app.post('/api/send-gastos-fixos-alert', heavyLimiter, requireAdmin, async (req, res) => {
   const { gastosList } = req.body;
 
   try {
@@ -698,8 +896,22 @@ app.post('/api/send-gastos-fixos-alert', async (req, res) => {
 // ASAAS — EMISSÃO DE NOTA FISCAL DE SERVIÇO (NFS-e)
 // ======================================================
 // Endpoint para completar cadastro (bypassa RLS porque o usuário ainda não confirmou o e-mail)
-app.post('/api/complete-registration', async (req, res) => {
+app.post('/api/complete-registration', registerLimiter, async (req, res) => {
   const { userId, nome, cpf, whatsapp, veiculo } = req.body;
+
+  // Rota pública (logo após signUp pode não haver sessão). Para não permitir
+  // sobrescrever dados de clientes antigos, só aceita usuários criados há pouco.
+  if (!userId) return res.status(400).json({ success: false, error: 'userId obrigatório.' });
+  try {
+    const { data: au, error: auErr } = await supabase.auth.admin.getUserById(userId);
+    if (auErr || !au?.user) return res.status(404).json({ success: false, error: 'Usuário não encontrado.' });
+    const idadeMin = (Date.now() - new Date(au.user.created_at).getTime()) / 60000;
+    if (!(idadeMin >= -2 && idadeMin <= 30)) {
+      return res.status(403).json({ success: false, error: 'Cadastro expirado. Entre em contato com a oficina.' });
+    }
+  } catch (e) {
+    return res.status(500).json({ success: false, error: 'Falha ao validar cadastro.' });
+  }
 
   try {
     // 1. Atualizar cliente
@@ -785,7 +997,7 @@ async function getOrCreateAsaasCustomer(nome, cpfCnpj, email) {
 }
 
 // POST /api/invoice/emit — Emitir NFS-e via Asaas
-app.post('/api/invoice/emit', async (req, res) => {
+app.post('/api/invoice/emit', heavyLimiter, requireAdmin, async (req, res) => {
   const { nome, cpfCnpj, email, valor, descricao, servicoDesejado } = req.body;
 
   if (!ASAAS_API_KEY) {
@@ -842,7 +1054,7 @@ app.post('/api/invoice/emit', async (req, res) => {
 });
 
 // GET /api/invoice/:id/status — Consultar status da nota
-app.get('/api/invoice/:id/status', async (req, res) => {
+app.get('/api/invoice/:id/status', requireAdmin, async (req, res) => {
   if (!ASAAS_API_KEY) {
     return res.status(500).json({ success: false, error: 'Chave da API Asaas não configurada.' });
   }
@@ -868,8 +1080,11 @@ app.get('/api/invoice/:id/status', async (req, res) => {
 // ======================================================
 // ADMIN — CRIAÇÃO DE CLIENTE PRESENCIAL
 // ======================================================
-app.post('/api/admin/create-client', async (req, res) => {
-  const { adminToken, nome, cpf, whatsapp, veiculo } = req.body;
+app.post('/api/admin/create-client', heavyLimiter, async (req, res) => {
+  const { nome, cpf, whatsapp, veiculo } = req.body;
+  const authz = req.headers.authorization || '';
+  const bearer = /^Bearer\s+\S/i.test(authz) ? authz.replace(/^Bearer\s+/i, '').trim() : '';
+  const adminToken = bearer || req.body.adminToken;
 
   if (!adminToken) {
     return res.status(401).json({ success: false, error: 'Token de administrador não fornecido.' });
@@ -966,7 +1181,7 @@ app.post('/api/admin/create-client', async (req, res) => {
 // ======================================================
 const uploadMemory = multer({ storage: multer.memoryStorage() });
 
-app.post('/api/drive/upload', uploadMemory.single('pdf'), async (req, res) => {
+app.post('/api/drive/upload', heavyLimiter, requireAdmin, uploadMemory.single('pdf'), async (req, res) => {
   if (!req.file) {
     return res.status(400).json({ success: false, error: 'Nenhum arquivo enviado.' });
   }
@@ -1106,7 +1321,7 @@ app.post('/api/drive/upload', uploadMemory.single('pdf'), async (req, res) => {
 });
 
 // ======================================================
-// GOOGLE RECAPTCHA V3 — VERIFICAÇÃO ANTI-SPAM
+// GOOGLE RECAPTCHA V3 — OBSOLETA (substituída por Cloudflare Turnstile; não usada pelo frontend)
 // ======================================================
 app.post('/api/verify-recaptcha', async (req, res) => {
   const { token } = req.body;
@@ -1147,7 +1362,7 @@ app.post('/api/verify-recaptcha', async (req, res) => {
 // ======================================================
 // INTELIGÊNCIA ARTIFICIAL (GEMINI) — CORREÇÃO DE TEXTO
 // ======================================================
-app.post('/api/ai/fix-text', async (req, res) => {
+app.post('/api/ai/fix-text', heavyLimiter, requireAdmin, async (req, res) => {
   const { text } = req.body;
   
   if (!text) {

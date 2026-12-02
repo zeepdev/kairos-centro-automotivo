@@ -1,4 +1,6 @@
+import { apiFetch } from '../../lib/apiFetch';
 import React, { useEffect, useRef, useState } from 'react';
+import Turnstile from '../common/Turnstile';
 import { Link, useSearchParams } from 'react-router-dom';
 import PDFGenerator from './PDFGenerator';
 import UpdatePhotoModal from './UpdatePhotoModal';
@@ -178,6 +180,8 @@ const AdminDashboard = ({ initialTab = 'atendimentos', initialSubTab = 'diario' 
   const [checkingSession, setCheckingSession] = useState(true);
   const [emailInput, setEmailInput] = useState('');
   const [passwordInput, setPasswordInput] = useState('');
+  const [captchaToken, setCaptchaToken] = useState(null);
+  const tsRef = useRef(null);
   const [loginError, setLoginError] = useState('');
   const [loginLoading, setLoginLoading] = useState(false);
 
@@ -254,7 +258,8 @@ const AdminDashboard = ({ initialTab = 'atendimentos', initialSubTab = 'diario' 
     try {
       const { data, error } = await supabase.auth.signInWithPassword({
         email: emailInput,
-        password: passwordInput
+        password: passwordInput,
+        options: { captchaToken }
       });
       if (error) throw new Error('E-mail ou senha incorretos.');
 
@@ -275,6 +280,8 @@ const AdminDashboard = ({ initialTab = 'atendimentos', initialSubTab = 'diario' 
       setPasswordInput('');
     } finally {
       setLoginLoading(false);
+      setCaptchaToken(null);
+      tsRef.current?.reset();
     }
   };
 
@@ -408,7 +415,7 @@ const AdminDashboard = ({ initialTab = 'atendimentos', initialSubTab = 'diario' 
     setAiLoading(prev => ({ ...prev, [id]: true }));
     try {
       const baseUrl = import.meta.env.VITE_API_URL || '';
-      const res = await fetch(`${baseUrl}/api/ai/fix-text`, {
+      const res = await apiFetch(`${baseUrl}/api/ai/fix-text`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ text })
@@ -628,9 +635,11 @@ const AdminDashboard = ({ initialTab = 'atendimentos', initialSubTab = 'diario' 
             />
           </div>
 
+          <Turnstile ref={tsRef} onToken={setCaptchaToken} theme="dark" />
+
           {loginError && <p className="adm-login-error">⚠️ {loginError}</p>}
 
-          <button type="submit" className="adm-login-btn" disabled={loginLoading}>
+          <button type="submit" className="adm-login-btn" disabled={loginLoading || !captchaToken}>
             {loginLoading ? 'Entrando...' : 'Entrar no Painel'}
           </button>
 

@@ -1,4 +1,5 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import Turnstile from '../common/Turnstile';
 import { supabase } from '../../lib/supabase';
 import { Link, useNavigate } from 'react-router-dom';
 import { translateError } from '../../lib/errorTranslations';
@@ -10,6 +11,8 @@ const Login = () => {
   const [senha, setSenha] = useState('');
   const [status, setStatus] = useState('idle');
   const [errorMessage, setErrorMessage] = useState('');
+  const [captchaToken, setCaptchaToken] = useState(null);
+  const tsRef = useRef(null);
 
   // Se já existe sessão ativa, redireciona direto pra área do cliente
   useEffect(() => {
@@ -32,14 +35,18 @@ const Login = () => {
 
       let { error } = await supabase.auth.signInWithPassword({
         email: loginEmail,
-        password: senha
+        password: senha,
+        options: { captchaToken }
       });
 
       // Suporte a usuários existentes cadastrados com @kadosh.temp
       if (error && cpfLimpo.length === 11 && !email.includes('@')) {
+        const fresh = await tsRef.current?.getFreshToken();
+        if (!fresh) throw new Error('Confirme a verificação e tente de novo');
         const retry = await supabase.auth.signInWithPassword({
           email: `${cpfLimpo}@kadosh.temp`,
-          password: senha
+          password: senha,
+          options: { captchaToken: fresh }
         });
         if (!retry.error) {
           error = null;
@@ -57,6 +64,9 @@ const Login = () => {
       console.error(error);
       setErrorMessage(translateError(error.message));
       setStatus('error');
+    } finally {
+      setCaptchaToken(null);
+      tsRef.current?.reset();
     }
   };
 
@@ -95,9 +105,11 @@ const Login = () => {
           <Link to="/esqueci-senha">Esqueci minha senha</Link>
         </div>
 
+        <Turnstile ref={tsRef} onToken={setCaptchaToken} theme="dark" />
+
         {errorMessage && <p className="cli-login-error">⚠️ {errorMessage}</p>}
 
-        <button type="submit" className="cli-login-btn" disabled={status === 'loading'}>
+        <button type="submit" className="cli-login-btn" disabled={status === 'loading' || !captchaToken}>
           {status === 'loading' ? 'Entrando...' : 'Entrar'}
         </button>
 

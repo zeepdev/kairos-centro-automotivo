@@ -1,5 +1,12 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
+import Turnstile from './common/Turnstile';
+import { apiFetch } from '../lib/apiFetch';
 import { supabase } from '../lib/supabase';
+
+const friendlyError = (msg) => {
+  const m = /^Campo muito longo: (\w+)/.exec(msg || '');
+  return m ? `O campo ${m[1]} está muito longo.` : msg;
+};
 
 const getTodayLocalDateString = () => {
   const today = new Date();
@@ -30,6 +37,19 @@ const BudgetForm = () => {
   const [showDetails, setShowDetails] = useState(false);
   const [status, setStatus] = useState('idle');
   const [formErrors, setFormErrors] = useState('');
+  const [captchaToken, setCaptchaToken] = useState(null);
+  const tsRef = useRef(null);
+  const [hasSession, setHasSession] = useState(false);
+  const [forceCaptcha, setForceCaptcha] = useState(false);
+  useEffect(() => {
+    supabase.auth.getSession().then(({ data }) => setHasSession(!!data?.session)).catch(() => {});
+    const { data: sub } = supabase.auth.onAuthStateChange((evt, session) => {
+      setHasSession(!!session);
+      if (evt === 'SIGNED_IN' || evt === 'TOKEN_REFRESHED' || !session) setForceCaptcha(false);
+    });
+    return () => sub?.subscription?.unsubscribe();
+  }, []);
+  const skipCaptcha = hasSession && !forceCaptcha;
 
   // Funções de Máscara (Diagramação)
   const formatWhatsApp = (value) => {
@@ -113,45 +133,11 @@ const BudgetForm = () => {
     }
 
     setStatus('loading');
-    
-    // --- Integração reCAPTCHA v3 ---
-    let recaptchaToken = null;
-    if (window.grecaptcha) {
-      try {
-        recaptchaToken = await new Promise((resolve, reject) => {
-          window.grecaptcha.ready(async () => {
-            try {
-              const siteKey = import.meta.env.VITE_RECAPTCHA_SITE_KEY || '6LdzpAYuAAAAAOJXlaATAdVHUaB-piMwp0tvRpP3';
-              const token = await window.grecaptcha.execute(siteKey, { action: 'submit_budget' });
-              resolve(token);
-            } catch (err) {
-              reject(err);
-            }
-          });
-        });
-      } catch (err) {
-        console.error('Erro ao obter token do reCAPTCHA:', err);
-      }
-    }
 
-    if (recaptchaToken) {
-      try {
-        const verifyRes = await fetch('/api/verify-recaptcha', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ token: recaptchaToken })
-        });
-        const verifyData = await verifyRes.json();
-        if (!verifyData.success) {
-          setFormErrors(verifyData.error || 'Verificação anti-spam do reCAPTCHA falhou. Por favor, tente novamente.');
-          setStatus('idle');
-          return;
-        }
-      } catch (err) {
-        console.error('Erro ao verificar reCAPTCHA no servidor:', err);
-        // Em caso de erro do servidor de reCAPTCHA, permitimos prosseguir para não travar clientes legítimos
-      }
-    }
+    // Token de uso único: captura e zera para forçar novo desafio
+    const turnstileToken = captchaToken;
+    setCaptchaToken(null);
+    tsRef.current?.reset();
 
     // Preparar dados para o envio
     let dataAgendamentoFinal = '';
@@ -163,33 +149,21 @@ const BudgetForm = () => {
 
     const { dataReserva, horaReserva, foraDeHorario, motivoForaHorario, ...dbData } = formData;
 
-    const { data: { user } } = await supabase.auth.getUser();
-
-    const payload = {
-      ...dbData,
-      avaliacaoSite: '5', // Valor padrão no banco de dados
-      dataAgendamento: dataAgendamentoFinal,
-      ...(user && { cliente_id: user.id })
-    };
-
     try {
-      const { error } = await supabase
-        .from('orcamentos')
-        .insert([payload]);
-      
-      if (!error) {
-        setStatus('success');
-        
-        // Notificar administradores via e-mail (não bloqueia o sucesso do usuário)
-        fetch('/api/send-budget-notification', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            ...dbData,
-            dataAgendamento: dataAgendamentoFinal
-          })
-        }).catch(err => console.error("Erro ao notificar admin:", err));
+      const doFetch = forceCaptcha ? fetch : apiFetch; // sem Bearer no fallback: servidor checa Bearer antes do Turnstile
+      const resp = await doFetch('/api/orcamentos/publico', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          ...dbData,
+          dataAgendamento: dataAgendamentoFinal,
+          turnstileToken
+        })
+      });
+      const result = await resp.json().catch(() => ({}));
 
+      if (resp.ok && result.success) {
+        setStatus('success');
         setFormData({
           nome: '', email: '', telefone: '', whatsapp: '', cep: '', placa: '',
           servicoDesejado: 'Revisão Geral', descricao: '',
@@ -197,11 +171,24 @@ const BudgetForm = () => {
         });
         setTimeout(() => setStatus('idle'), 5000);
       } else {
-        console.error("Erro do Supabase:", error);
+        console.error("Erro ao enviar orçamento:", resp.status, result);
+        if (resp.status === 429) {
+          setFormErrors(result.error || 'Muitas tentativas. Aguarde alguns minutos e tente de novo.');
+          setStatus('error');
+          return;
+        }
+        if ((resp.status === 401 && hasSession) || (resp.status === 400 && /anti-bot ausente/i.test(result.error || '') && !forceCaptcha)) {
+          setForceCaptcha(true);
+          setFormErrors('Sua sessão expirou. Confirme o desafio de segurança e envie novamente.');
+          setStatus('error');
+          return;
+        }
+        setFormErrors(friendlyError(result.error) || 'Não foi possível enviar sua solicitação. Tente novamente.');
         setStatus('error');
       }
     } catch (err) {
       console.error("Erro na requisição:", err);
+      setFormErrors('Falha de conexão. Verifique sua internet e tente novamente.');
       setStatus('error');
     }
   };
@@ -233,17 +220,17 @@ const BudgetForm = () => {
         <form className="glass" style={{ padding: '40px' }} onSubmit={handleSubmit}>
           <div className="form-group">
             <label>Nome Completo *</label>
-            <input type="text" name="nome" required value={formData.nome} onChange={handleChange} />
+            <input type="text" name="nome" maxLength={120} required value={formData.nome} onChange={handleChange} />
           </div>
           
           <div className="form-row">
             <div className="form-group">
               <label>WhatsApp *</label>
-              <input type="text" name="whatsapp" required value={formData.whatsapp} onChange={handleChange} />
+              <input type="text" name="whatsapp" maxLength={30} required value={formData.whatsapp} onChange={handleChange} />
             </div>
             <div className="form-group">
               <label>Placa do Veículo (Opcional — agiliza muito o atendimento)</label>
-              <input type="text" name="placa" placeholder="AAA-0A00" value={formData.placa} onChange={handleChange} />
+              <input type="text" name="placa" maxLength={12} placeholder="AAA-0A00" value={formData.placa} onChange={handleChange} />
             </div>
           </div>
 
@@ -272,18 +259,18 @@ const BudgetForm = () => {
               <div className="form-row">
                 <div className="form-group">
                   <label>Telefone</label>
-                  <input type="text" name="telefone" value={formData.telefone} onChange={handleChange} />
+                  <input type="text" name="telefone" maxLength={30} value={formData.telefone} onChange={handleChange} />
                 </div>
                 <div className="form-group">
                   <label>E-mail</label>
-                  <input type="email" name="email" value={formData.email} onChange={handleChange} />
+                  <input type="email" name="email" maxLength={160} value={formData.email} onChange={handleChange} />
                 </div>
               </div>
 
               <div className="form-row">
                 <div className="form-group">
                   <label>CEP</label>
-                  <input type="text" name="cep" value={formData.cep} onChange={handleChange} />
+                  <input type="text" name="cep" maxLength={12} value={formData.cep} onChange={handleChange} />
                 </div>
                 <div className="form-group">
                   <label>Serviço Desejado *</label>
@@ -311,6 +298,7 @@ const BudgetForm = () => {
                     <input 
                       type="text" 
                       name="motivoForaHorario" 
+                      maxLength={183}
                       placeholder="Ex: Chego do trabalho às 20h. Posso levar o carro?" 
                       value={formData.motivoForaHorario} 
                       onChange={handleChange} 
@@ -364,17 +352,19 @@ const BudgetForm = () => {
 
           <div className="form-group">
             <label>Descrição do Problema / Serviço</label>
-            <textarea name="descricao" rows="3" value={formData.descricao} onChange={handleChange}></textarea>
+            <textarea name="descricao" rows="3" maxLength={2000} value={formData.descricao} onChange={handleChange}></textarea>
           </div>
 
           {formErrors && <div style={{ color: '#f87171', marginBottom: '15px', fontWeight: 'bold' }}>⚠️ {formErrors}</div>}
 
-          <button type="submit" className="btn" style={{ width: '100%' }} disabled={status === 'loading'}>
+          {!skipCaptcha && <Turnstile ref={tsRef} onToken={setCaptchaToken} theme="dark" />}
+
+          <button type="submit" className="btn" style={{ width: '100%' }} disabled={status === 'loading' || (!skipCaptcha && !captchaToken)}>
             {status === 'loading' ? 'Enviando...' : 'Enviar Solicitação'}
           </button>
 
           {status === 'success' && <p style={{ color: '#4ade80', marginTop: '15px', textAlign: 'center' }}>Recebemos sua solicitação com sucesso!</p>}
-          {status === 'error' && <p style={{ color: '#f87171', marginTop: '15px', textAlign: 'center' }}>Erro ao enviar. Tente novamente mais tarde.</p>}
+          {status === 'error' && <p style={{ color: '#f87171', marginTop: '15px', textAlign: 'center' }}>Erro ao enviar. Verifique a mensagem acima e tente novamente.</p>}
         </form>
       </div>
     </section>

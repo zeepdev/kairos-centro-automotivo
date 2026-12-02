@@ -1,3 +1,4 @@
+import { apiFetch } from '../../lib/apiFetch';
 import './fluxo-caixa.css';
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { createPortal } from 'react-dom';
@@ -1310,7 +1311,7 @@ const FluxoCaixa = ({ initialSubTab = 'diario' }) => {
       formData.append('subFolder', 'FLUXO DE CAIXA');
 
       const baseUrl = import.meta.env.VITE_API_URL || '';
-      const response = await fetch(`${baseUrl}/api/drive/upload`, {
+      const response = await apiFetch(`${baseUrl}/api/drive/upload`, {
         method: 'POST',
         body: formData
       });

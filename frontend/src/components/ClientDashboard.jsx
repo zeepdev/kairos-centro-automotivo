@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { supabase } from '../lib/supabase';
+import { apiFetch } from '../lib/apiFetch';
 import { consultarPlaca } from '../lib/placaApi';
 import { calcularPrioridade } from '../lib/prioridade';
 import { parseProgresso } from '../lib/avaliacaoSite';
@@ -118,7 +119,7 @@ const ClientDashboard = () => {
       setSolicitarStatus('success');
 
       // Notificar administradores via e-mail
-      fetch('/api/send-budget-notification', {
+      apiFetch('/api/send-budget-notification', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({

@@ -1,8 +1,15 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
+import Turnstile from './common/Turnstile';
 import { useParams, Link, useNavigate } from 'react-router-dom';
 import { supabase } from '../lib/supabase';
+import { apiFetch } from '../lib/apiFetch';
 import { consultarPlaca } from '../lib/placaApi';
 import Footer from './Footer';
+
+const friendlyError = (msg) => {
+  const m = /^Campo muito longo: (\w+)/.exec(msg || '');
+  return m ? `O campo ${m[1]} está muito longo.` : msg;
+};
 
 const getTodayLocalDateString = () => {
   const today = new Date();
@@ -27,7 +34,12 @@ const RevisaoDetalhes = () => {
   const { id } = useParams();
   const navigate = useNavigate();
   const [loading, setLoading] = useState(false);
+  const [errorMsg, setErrorMsg] = useState('');
+  const [captchaToken, setCaptchaToken] = useState(null);
+  const tsRef = useRef(null);
   const [user, setUser] = useState(null);
+  const [forceCaptcha, setForceCaptcha] = useState(false);
+  const skipCaptcha = !!user && !forceCaptcha;
   const [cliente, setCliente] = useState(null);
   const [veiculos, setVeiculos] = useState([]);
   const [loadingUser, setLoadingUser] = useState(true);
@@ -47,6 +59,14 @@ const RevisaoDetalhes = () => {
     window.scrollTo(0, 0);
     checkUser();
   }, [id]);
+
+  useEffect(() => {
+    const { data: sub } = supabase.auth.onAuthStateChange((_e, session) => {
+      setUser(session?.user || null);
+      if (_e === 'SIGNED_IN' || _e === 'TOKEN_REFRESHED' || !session) setForceCaptcha(false);
+    });
+    return () => sub?.subscription?.unsubscribe();
+  }, []);
 
   const checkUser = async () => {
     setLoadingUser(true);
@@ -200,45 +220,10 @@ const RevisaoDetalhes = () => {
     setLoading(true);
     setStatus('loading');
 
-    // --- Integração reCAPTCHA v3 ---
-    let recaptchaToken = null;
-    if (window.grecaptcha) {
-      try {
-        recaptchaToken = await new Promise((resolve, reject) => {
-          window.grecaptcha.ready(async () => {
-            try {
-              const siteKey = import.meta.env.VITE_RECAPTCHA_SITE_KEY || '6LdzpAYuAAAAAOJXlaATAdVHUaB-piMwp0tvRpP3';
-              const token = await window.grecaptcha.execute(siteKey, { action: 'submit_budget' });
-              resolve(token);
-            } catch (err) {
-              reject(err);
-            }
-          });
-        });
-      } catch (err) {
-        console.error('Erro ao obter token do reCAPTCHA:', err);
-      }
-    }
-
-    if (recaptchaToken) {
-      try {
-        const verifyRes = await fetch('/api/verify-recaptcha', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ token: recaptchaToken })
-        });
-        const verifyData = await verifyRes.json();
-        if (!verifyData.success) {
-          alert(verifyData.error || 'Verificação anti-spam do reCAPTCHA falhou. Por favor, tente novamente.');
-          setStatus('idle');
-          setLoading(false);
-          return;
-        }
-      } catch (err) {
-        console.error('Erro ao verificar reCAPTCHA no servidor:', err);
-        // Em caso de erro do servidor de reCAPTCHA, permitimos prosseguir para não travar clientes legítimos
-      }
-    }
+    // Token de uso único: captura e zera para forçar novo desafio
+    const turnstileToken = captchaToken;
+    setCaptchaToken(null);
+    tsRef.current?.reset();
 
     const dataAgendamento = formData.dataReserva && formData.horaReserva
       ? `${formData.dataReserva}T${formData.horaReserva}`
@@ -250,36 +235,43 @@ const RevisaoDetalhes = () => {
       whatsapp: formData.whatsapp.replace(/\D/g, ''),
       telefone: formData.whatsapp.replace(/\D/g, ''),
       placa: (formData.placa || '').toUpperCase(),
-      cep: '', // Garante campo cep preenchido para evitar restrições de coluna
+      cep: '',
       servicoDesejado: plano.nome,
       descricao: `Solicitação de revisão via site (${plano.nome})`,
-      avaliacaoSite: '5',
-      dataAgendamento,
-      ...(user && { cliente_id: user.id })
+      dataAgendamento
     };
 
     try {
-      // 1. Inserir orçamento no Supabase
-      const { error } = await supabase.from('orcamentos').insert([payload]);
-      if (error) throw error;
-
-      setStatus('success');
-
-      // 2. Enviar notificação aos admins (NÃO BLOQUEANTE - evita que lentidões/erros de e-mail travem o usuário)
-      fetch('/api/send-budget-notification', {
+      // Servidor valida o Turnstile, grava o orçamento e notifica os admins
+      const doFetch = forceCaptcha ? fetch : apiFetch; // sem Bearer no fallback: servidor checa Bearer antes do Turnstile
+      const resp = await doFetch('/api/orcamentos/publico', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          nome: payload.nome,
-          email: payload.email,
-          whatsapp: payload.whatsapp,
-          telefone: payload.telefone,
-          placa: payload.placa,
-          servicoDesejado: payload.servicoDesejado,
-          descricao: payload.descricao,
-          dataAgendamento
-        })
-      }).catch(err => console.error("Erro ao notificar admin:", err));
+        body: JSON.stringify({ ...payload, turnstileToken })
+      });
+      const result = await resp.json().catch(() => ({}));
+      if (resp.status === 429) {
+        const e429 = new Error('rate');
+        e429.userMessage = result.error || 'Muitas tentativas. Aguarde alguns minutos e tente de novo.';
+        throw e429;
+      }
+      const antiBot = resp.status === 400 && /anti-bot ausente/i.test(result.error || '');
+      if ((resp.status === 401 && user) || (antiBot && !forceCaptcha)) {
+        setForceCaptcha(true);
+        const e401 = new Error('expired');
+        e401.userMessage = antiBot
+          ? 'Confirme a verificação de segurança e envie novamente.'
+          : 'Sua sessão expirou. Confirme o desafio de segurança e envie novamente.';
+        throw e401;
+      }
+      if (!resp.ok || !result.success) {
+        const err = new Error(friendlyError(result.error) || 'Falha ao enviar a solicitação.');
+        err.userMessage = err.message;
+        throw err;
+      }
+
+      setErrorMsg('');
+      setStatus('success');
 
       setTimeout(() => {
         if (user) {
@@ -292,6 +284,7 @@ const RevisaoDetalhes = () => {
 
     } catch (err) {
       console.error("Erro ao solicitar revisão:", err);
+      setErrorMsg(err.userMessage || 'Falha de conexão. Verifique sua internet e tente novamente.');
       setStatus('error');
     } finally {
       setLoading(false);
@@ -493,6 +486,7 @@ const RevisaoDetalhes = () => {
               <label>Nome Completo *</label>
               <input 
                 type="text" 
+                maxLength={120}
                 value={formData.nome} 
                 onChange={e => setFormData(prev => ({ ...prev, nome: e.target.value }))}
                 required 
@@ -506,6 +500,7 @@ const RevisaoDetalhes = () => {
                 <label>WhatsApp *</label>
                 <input 
                   type="text" 
+                  maxLength={30}
                   value={formData.whatsapp} 
                   onChange={handleWhatsAppChange}
                   required 
@@ -519,6 +514,7 @@ const RevisaoDetalhes = () => {
                 <label>E-mail</label>
                 <input 
                   type="email" 
+                  maxLength={160}
                   value={formData.email} 
                   onChange={e => setFormData(prev => ({ ...prev, email: e.target.value }))}
                   disabled={!!user}
@@ -588,14 +584,16 @@ const RevisaoDetalhes = () => {
 
             {status === 'error' && (
               <div style={{ background: 'rgba(248, 113, 113, 0.1)', border: '1px solid #f87171', borderRadius: '8px', padding: '15px', color: '#f87171', marginBottom: '20px', textAlign: 'center', fontWeight: 'bold' }}>
-                ⚠️ Ocorreu um erro ao enviar sua solicitação. Por favor, tente novamente ou nos chame no WhatsApp!
+                ⚠️ {errorMsg || 'Ocorreu um erro ao enviar sua solicitação.'} Por favor, tente novamente ou nos chame no WhatsApp!
               </div>
             )}
+
+            {!skipCaptcha && <Turnstile ref={tsRef} onToken={setCaptchaToken} theme="dark" />}
 
             <button 
               type="submit" 
               className="btn" 
-              disabled={loading || status === 'success'}
+              disabled={loading || status === 'success' || (!skipCaptcha && !captchaToken)}
               style={{ fontSize: '1.2rem', padding: '15px 40px', width: '100%', marginTop: '10px' }}
             >
               {loading ? 'Enviando...' : 'Quero esta revisão'}

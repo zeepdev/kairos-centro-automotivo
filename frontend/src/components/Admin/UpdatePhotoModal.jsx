@@ -1,3 +1,4 @@
+import { apiFetch } from '../../lib/apiFetch';
 import React, { useState } from 'react';
 import { supabase } from '../../lib/supabase';
 
@@ -42,7 +43,7 @@ const UpdatePhotoModal = ({ atendimento, onClose, onSuccess }) => {
       // 3. Enviar e-mail de notificação (apenas se o orçamento tiver email atrelado)
       if (atendimento.email) {
         const baseUrl = import.meta.env.VITE_API_URL || '';
-        await fetch(`${baseUrl}/api/send-update-email`, {
+        await apiFetch(`${baseUrl}/api/send-update-email`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({

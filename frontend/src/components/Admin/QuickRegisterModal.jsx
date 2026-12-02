@@ -1,3 +1,4 @@
+import { apiFetch } from '../../lib/apiFetch';
 import React, { useState } from 'react';
 import { supabase } from '../../lib/supabase';
 import { consultarPlaca } from '../../lib/placaApi';
@@ -69,7 +70,7 @@ const QuickRegisterModal = ({ onClose, onUserCreated }) => {
 
       if (!token) throw new Error('Sessão expirada. Faça login novamente.');
 
-      const response = await fetch('/api/admin/create-client', {
+      const response = await apiFetch('/api/admin/create-client', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({

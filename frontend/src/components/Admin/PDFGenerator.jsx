@@ -1,3 +1,4 @@
+import { apiFetch } from '../../lib/apiFetch';
 import React, { useState, useEffect } from 'react';
 import { Document, Page, Text, View, StyleSheet, PDFDownloadLink, pdf, Image } from '@react-pdf/renderer';
 import { OFICINA } from '../../config/oficina';
@@ -426,7 +427,7 @@ const PDFGenerator = ({ initialData, onClose, onUpdateSuccess }) => {
       formData.append('fileName', filename);
 
       const baseUrl = import.meta.env.VITE_API_URL || '';
-      const response = await fetch(`${baseUrl}/api/drive/upload`, {
+      const response = await apiFetch(`${baseUrl}/api/drive/upload`, {
         method: 'POST',
         body: formData
       });

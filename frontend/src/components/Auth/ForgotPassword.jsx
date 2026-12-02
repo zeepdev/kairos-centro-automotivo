@@ -1,4 +1,5 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
+import Turnstile from '../common/Turnstile';
 import { supabase } from '../../lib/supabase';
 import { Link } from 'react-router-dom';
 import { translateError } from '../../lib/errorTranslations';
@@ -7,6 +8,8 @@ const ForgotPassword = () => {
   const [email, setEmail] = useState('');
   const [status, setStatus] = useState('idle');
   const [message, setMessage] = useState('');
+  const [captchaToken, setCaptchaToken] = useState(null);
+  const tsRef = useRef(null);
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -21,9 +24,17 @@ const ForgotPassword = () => {
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
             email,
-            origin: window.location.origin
+            origin: window.location.origin,
+            turnstileToken: captchaToken
           })
         });
+
+        if (response.status === 429) {
+          const r429 = await response.json().catch(() => ({}));
+          setMessage('❌ ' + (r429.error || 'Muitas tentativas. Aguarde alguns minutos e tente de novo.'));
+          setStatus('error');
+          return;
+        }
 
         if (response.ok) {
           const result = await response.json();
@@ -38,8 +49,12 @@ const ForgotPassword = () => {
       }
 
       // 2. Fallback direto via Supabase Auth caso o endpoint customizado não responda
+      // (o token anterior já foi consumido: pede um novo)
+      const fresh = await tsRef.current?.getFreshToken();
+      if (!fresh) throw new Error('Confirme a verificação e tente de novo');
       const { error } = await supabase.auth.resetPasswordForEmail(email, {
         redirectTo: `${window.location.origin}/reset-password`,
+        captchaToken: fresh,
       });
 
       if (error) throw new Error(error.message);
@@ -50,6 +65,9 @@ const ForgotPassword = () => {
       console.error(error);
       setMessage(`❌ ${translateError(error.message)}`);
       setStatus('error');
+    } finally {
+      setCaptchaToken(null);
+      tsRef.current?.reset();
     }
   };
 
@@ -64,6 +82,8 @@ const ForgotPassword = () => {
           <input type="email" required value={email} onChange={e => setEmail(e.target.value)} disabled={status === 'success'} />
         </div>
 
+        {status !== 'success' && <Turnstile ref={tsRef} onToken={setCaptchaToken} theme="dark" />}
+
         {message && (
           <div style={{ color: status === 'success' ? '#4ade80' : '#f87171', marginBottom: '20px', fontWeight: 'bold', textAlign: 'center' }}>
             {message}
@@ -71,7 +91,7 @@ const ForgotPassword = () => {
         )}
         
         {status !== 'success' && (
-          <button type="submit" className="btn" style={{ width: '100%', marginBottom: '20px' }} disabled={status === 'loading'}>
+          <button type="submit" className="btn" style={{ width: '100%', marginBottom: '20px' }} disabled={status === 'loading' || !captchaToken}>
             {status === 'loading' ? 'Enviando...' : 'Enviar Link de Recuperação'}
           </button>
         )}

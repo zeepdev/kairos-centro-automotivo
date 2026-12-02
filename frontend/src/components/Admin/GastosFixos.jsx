@@ -1,3 +1,4 @@
+import { apiFetch } from '../../lib/apiFetch';
 import React, { useState, useEffect, useMemo } from 'react';
 import { createPortal } from 'react-dom';
 import { supabase } from '../../lib/supabase';
@@ -223,7 +224,7 @@ export default function GastosFixos() {
 
     if (hasAlerts) {
       try {
-        await fetch('/api/send-gastos-fixos-alert', {
+        await apiFetch('/api/send-gastos-fixos-alert', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ gastosList: lista })
@@ -241,7 +242,7 @@ export default function GastosFixos() {
     setAlertStatusMessage(null);
 
     try {
-      const res = await fetch('/api/send-gastos-fixos-alert', {
+      const res = await apiFetch('/api/send-gastos-fixos-alert', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ gastosList: gastos })
