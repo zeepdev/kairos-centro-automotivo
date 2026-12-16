@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import Turnstile from './common/Turnstile';
 import { apiFetch } from '../lib/apiFetch';
 import { supabase } from '../lib/supabase';
+import { OFICINA } from '../config/oficina';
 
 const friendlyError = (msg) => {
   const m = /^Campo muito longo: (\w+)/.exec(msg || '');
@@ -205,7 +206,7 @@ const BudgetForm = () => {
           <div className="glass" style={{ padding: '30px', display: 'inline-block' }}>
             <h3 style={{ color: 'var(--accent-color)' }}>Fale com um mecânico especialista agora pelo WhatsApp</h3>
             <a 
-              href="https://wa.me/556281529741" 
+              href={`https://wa.me/${OFICINA.whatsapp}`} 
               target="_blank" 
               rel="noreferrer"
               className="btn" 
@@ -213,7 +214,7 @@ const BudgetForm = () => {
             >
               📱 Chamar no WhatsApp
             </a>
-            <p style={{ marginTop: '10px', fontSize: '0.9rem', color: 'var(--text-muted)' }}>(62) 8152-9741</p>
+            <p style={{ marginTop: '10px', fontSize: '0.9rem', color: 'var(--text-muted)' }}>{OFICINA.telefone}</p>
           </div>
         </div>
 

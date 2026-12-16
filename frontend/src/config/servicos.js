@@ -14,9 +14,9 @@ export const SERVICOS = [
     h1: 'Troca de óleo em Goiânia',
     title: 'Troca de Óleo em Goiânia | Oficina Kairós Centro Automotivo',
     description:
-      'Troca de óleo em Goiânia, no Setor Urias Magalhães: veja os sinais de troca, o que verificamos e peça seu orçamento pelo WhatsApp com a Kairós.',
+      'Troca de óleo em Goiânia, no Residencial Humaitá: veja os sinais de troca, o que verificamos e peça seu orçamento pelo WhatsApp com a Kairós.',
     lead:
-      'A Kairós Centro Automotivo, oficina mecânica no Setor Urias Magalhães, em Goiânia, faz a troca de óleo do motor. Peça seu orçamento pelo WhatsApp.',
+      'A Kairós Centro Automotivo, oficina mecânica no Residencial Humaitá, em Goiânia, faz a troca de óleo do motor. Peça seu orçamento pelo WhatsApp.',
     serviceType: 'Troca de óleo do motor',
     whatsappMsg: 'Olá! Gostaria de um orçamento de troca de óleo em Goiânia.',
     secoes: [
@@ -82,9 +82,9 @@ export const SERVICOS = [
     h1: 'Suspensão automotiva e amortecedor em Goiânia',
     title: 'Suspensão e Amortecedor em Goiânia | Kairós Centro Automotivo',
     description:
-      'Suspensão automotiva e amortecedor em Goiânia: sinais de desgaste, o que a Kairós verifica no Setor Urias Magalhães e orçamento rápido pelo WhatsApp.',
+      'Suspensão automotiva e amortecedor em Goiânia: sinais de desgaste, o que a Kairós verifica no Residencial Humaitá e orçamento rápido pelo WhatsApp.',
     lead:
-      'Na Kairós Centro Automotivo, no Setor Urias Magalhães, em Goiânia, avaliamos e consertamos a suspensão e os amortecedores. Peça seu orçamento pelo WhatsApp.',
+      'Na Kairós Centro Automotivo, no Residencial Humaitá, em Goiânia, avaliamos e consertamos a suspensão e os amortecedores. Peça seu orçamento pelo WhatsApp.',
     serviceType: 'Suspensão e amortecedores',
     whatsappMsg: 'Olá! Gostaria de um orçamento de suspensão e amortecedor em Goiânia.',
     secoes: [
@@ -153,7 +153,7 @@ export const SERVICOS = [
     description:
       'Alinhamento e balanceamento em Goiânia: sinais de que o carro precisa, diferença entre os dois serviços e orçamento pelo WhatsApp com a Kairós.',
     lead:
-      'Na Kairós Centro Automotivo, no Setor Urias Magalhães, em Goiânia, fazemos alinhamento e balanceamento de rodas. Peça seu orçamento pelo WhatsApp.',
+      'Na Kairós Centro Automotivo, no Residencial Humaitá, em Goiânia, fazemos alinhamento e balanceamento de rodas. Peça seu orçamento pelo WhatsApp.',
     serviceType: 'Alinhamento e balanceamento de rodas',
     whatsappMsg: 'Olá! Gostaria de um orçamento de alinhamento e balanceamento em Goiânia.',
     secoes: [
@@ -219,9 +219,9 @@ export const SERVICOS = [
     h1: 'Freios e pastilhas de freio em Goiânia',
     title: 'Freios e Pastilhas em Goiânia | Kairós Centro Automotivo',
     description:
-      'Freio de carro e troca de pastilha de freio em Goiânia: sinais de desgaste, o que a Kairós verifica no Setor Urias Magalhães e orçamento pelo WhatsApp.',
+      'Freio de carro e troca de pastilha de freio em Goiânia: sinais de desgaste, o que a Kairós verifica no Residencial Humaitá e orçamento pelo WhatsApp.',
     lead:
-      'Na Kairós Centro Automotivo, no Setor Urias Magalhães, em Goiânia, revisamos e consertamos o sistema de freios. Peça seu orçamento pelo WhatsApp.',
+      'Na Kairós Centro Automotivo, no Residencial Humaitá, em Goiânia, revisamos e consertamos o sistema de freios. Peça seu orçamento pelo WhatsApp.',
     serviceType: 'Revisão e reparo de freios',
     whatsappMsg: 'Olá! Gostaria de um orçamento de freios e troca de pastilha em Goiânia.',
     secoes: [

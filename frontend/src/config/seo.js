@@ -13,7 +13,7 @@ export const ROBOTS_NOINDEX = 'noindex, nofollow';
 
 const HOME_TITLE = `${SITE_NAME} | Oficina Mecânica em Goiânia`;
 const HOME_DESCRIPTION =
-  'Oficina mecânica em Goiânia (Setor Urias Magalhães): troca de óleo, suspensão, alinhamento e balanceamento, freios e revisão. Orçamento pelo WhatsApp.';
+  'Oficina mecânica em Goiânia (Residencial Humaitá): troca de óleo, suspensão, alinhamento e balanceamento, freios e revisão. Orçamento pelo WhatsApp.';
 
 // Rotas públicas e indexáveis (entram no sitemap e ganham HTML estático no build).
 // Nome e preço das revisões espelham Revisoes.jsx / RevisaoDetalhes.jsx.
