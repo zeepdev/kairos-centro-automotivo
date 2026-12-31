@@ -15,7 +15,7 @@
     { "source": "/", "destination": "/index.html" },
     {
       "source": "/(admin|fluxo-de-caixa|fluxo_caixa|caixa|extrato|lancamentos|tv|cliente|login|cadastro|esqueci-senha|reset-password|completar-cadastro){/}?",
-      "destination": "/index.html"
+      "destination": "/app.html"
     }
   ],
   "headers": [

@@ -1,6 +1,7 @@
 import React from 'react';
 import { Link } from 'react-router-dom';
 import Reveal from './Reveal';
+import { SERVICOS_HOME } from '../config/servicos';
 
 const ico = { fill: 'none', stroke: 'currentColor', strokeWidth: 1.6, strokeLinecap: 'round', strokeLinejoin: 'round' };
 
@@ -22,14 +23,6 @@ const Icons = {
   ),
 };
 
-const services = [
-  { title: 'Troca de Óleo', desc: 'Lubrificação e proteção para o motor.', icon: 'oleo', to: '/troca-de-oleo-goiania' },
-  { title: 'Suspensão', desc: 'Mais estabilidade, conforto e segurança.', icon: 'suspensao', to: '/suspensao-automotiva-goiania' },
-  { title: 'Alinhamento e Balanceamento', desc: 'Mais segurança e vida útil dos pneus.', icon: 'alinhamento', to: '/alinhamento-e-balanceamento-goiania' },
-  { title: 'Freios', desc: 'Segurança que você pode confiar.', icon: 'freios', to: '/freios-goiania' },
-  { title: 'Revisão Completa', desc: 'Seu carro sempre pronto para qualquer caminho.', icon: 'revisao', to: '/revisoes' },
-];
-
 const Services = () => {
   return (
     <section style={{ paddingBottom: '90px' }}>
@@ -43,7 +36,7 @@ const Services = () => {
         </Reveal>
 
         <div className="services-grid">
-          {services.map((srv, idx) => (
+          {SERVICOS_HOME.map((srv, idx) => (
             <Reveal key={srv.title} className="service-card shine" delay={idx * 90}>
               <div className="service-icon">{Icons[srv.icon]}</div>
               <h3><Link to={srv.to} className="service-link">{srv.title}</Link></h3>

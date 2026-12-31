@@ -283,6 +283,15 @@ export const SERVICOS = [
   },
 ];
 
+// Cards de "Nossos Serviços" da home: usados pelo Services.jsx e pelo HTML estático da home (seo-pages.mjs).
+export const SERVICOS_HOME = [
+  { title: 'Troca de Óleo', desc: 'Lubrificação e proteção para o motor.', icon: 'oleo', to: '/troca-de-oleo-goiania' },
+  { title: 'Suspensão', desc: 'Mais estabilidade, conforto e segurança.', icon: 'suspensao', to: '/suspensao-automotiva-goiania' },
+  { title: 'Alinhamento e Balanceamento', desc: 'Mais segurança e vida útil dos pneus.', icon: 'alinhamento', to: '/alinhamento-e-balanceamento-goiania' },
+  { title: 'Freios', desc: 'Segurança que você pode confiar.', icon: 'freios', to: '/freios-goiania' },
+  { title: 'Revisão Completa', desc: 'Seu carro sempre pronto para qualquer caminho.', icon: 'revisao', to: '/revisoes' },
+];
+
 export const servicoPath = (slug) => `/${slug}`;
 export const getServico = (slug) => SERVICOS.find((s) => s.slug === slug);
 

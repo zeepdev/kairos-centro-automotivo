@@ -1,15 +1,18 @@
 // Roda depois do `vite build` (ver "build" no package.json).
 //  1) Gera dist/<slug>.html para cada rota pública que não é a home (revisoes.html, revisoes-basica.html, ...)
 //     a partir de dist/index.html, com title, description, canonical e og:* próprios e sem o preload da imagem do hero.
-//  2) Reaplica os metadados da home em dist/index.html (assim o seo.js é a fonte única de verdade).
+//  2) Reaplica os metadados da home em dist/index.html (assim o seo.js é a fonte única de verdade) e grava nela
+//     o texto do topo e os links dos serviços. Gera também dist/app.html, com o #root vazio, para as rotas de
+//     login e painel (ver vercel.json): sem ele, a home apareceria por um instante antes do painel.
 //  3) Gera dist/sitemap.xml com as rotas públicas (domínio www) e lastmod = data do build.
 // Os metadados vêm de src/config/seo.js, o mesmo módulo usado pelo RouteMeta.jsx.
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { PUBLIC_ROUTES, SITE_URL, canonicalUrl, routeFile } from '../src/config/seo.js';
+import { OFICINA } from '../src/config/oficina.js';
 import {
-  SERVICOS, servicoPath, getBlocos, getLinksRelacionados, buildJsonLd, whatsappLink,
+  SERVICOS, SERVICOS_HOME, servicoPath, getBlocos, getLinksRelacionados, buildJsonLd, whatsappLink,
   FAQ_TITULO, CTA_WHATSAPP, CTA_FORMULARIO, LINKS_TITULO,
 } from '../src/config/servicos.js';
 
@@ -110,6 +113,28 @@ function applyServico(html, servico) {
   return out;
 }
 
+// Conteúdo estático da home: o texto do Hero.jsx e os cards do Services.jsx, com as mesmas classes do CSS
+// (o topo já aparece no lugar certo antes de o React montar). Se mudar o texto do Hero.jsx, mude aqui também.
+function renderHomeHtml() {
+  const cards = SERVICOS_HOME.map(
+    (s) => `<li><h3><a href="${escapeAttr(s.to)}">${escapeText(s.title)}</a></h3><p>${escapeText(s.desc)}</p></li>`,
+  ).join('\n');
+  return `<main>
+<section class="hero hero-v2"><div class="hero-bg"></div><div class="container hero-grid"><div class="hero-text">
+<span class="eyebrow">${escapeText(OFICINA.nomeCurto)} · Oficina mecânica em Goiânia</span>
+<h1>Cuidado que<br />você sente.<br /> <span class="accent">Confiança que<br />você merece.</span></h1>
+<p>Serviços automotivos com excelência, tecnologia e honestidade para garantir segurança e performance em cada km.</p>
+<div class="hero-cta"><a href="${escapeAttr(whatsappLink())}" class="btn">Fale no WhatsApp</a></div>
+</div></div></section>
+<section class="container"><h2 class="section-title">Soluções completas para o seu veículo</h2>
+<ul>
+${cards}
+</ul>
+<p>${escapeText(OFICINA.endereco)}. Atendimento de ${escapeText(OFICINA.horario)}. Telefone ${escapeText(OFICINA.telefone)}.</p>
+</section>
+</main>`;
+}
+
 const generated = [];
 
 // 1) HTML por rota pública (exceto home)
@@ -125,7 +150,10 @@ for (const route of PUBLIC_ROUTES) {
 
 // 2) Home: reaplica title/description/canonical/og:* vindos do seo.js
 const home = PUBLIC_ROUTES.find((r) => r.path === '/');
-fs.writeFileSync(indexPath, applyMeta(baseHtml, home));
+const homeHtml = applyMeta(baseHtml, home);
+if (!homeHtml.includes('<div id="root"></div>')) throw new Error('[seo-pages] #root vazio não encontrado no index.html');
+fs.writeFileSync(path.join(dist, 'app.html'), homeHtml);
+fs.writeFileSync(indexPath, homeHtml.replace('<div id="root"></div>', () => `<div id="root">\n${renderHomeHtml()}\n</div>`));
 
 // 3) sitemap.xml
 const lastmod = new Date().toISOString().slice(0, 10);
